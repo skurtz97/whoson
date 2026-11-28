@@ -24,7 +24,9 @@ zopen build -b DEV      # the git tree on main
 ```
 
 It builds with the compiler zopen detects, runs `make check`, and installs
-`whoson` under `$ZOPEN_INSTALL_DIR`. Bump `WHOSON_VERSION` there with `VERSION`
+`whoson` under `$ZOPEN_INSTALL_DIR`; on a system where `/usr/local/zopen` is
+read-only, `export ZOPEN_INSTALL_DIR=~/.local/zopen` first. Bump
+`WHOSON_VERSION` there with `VERSION`
 in the `Makefile`; CI checks they agree.
 
 GNU make and IBM's make both have to parse the Makefile: keep it to POSIX make
