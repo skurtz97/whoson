@@ -39,6 +39,8 @@ syntax (`?=` is out), and let `make -n` stay free of side effects.
   `.clang-tidy`, gets fixed rather than silenced. `.clang-tidy` needs the z/OS
   headers (`<sys/ps.h>`), so only a z/OS build environment can run it; the
   Ubuntu CI job enforces clang-format, not clang-tidy.
+- Types are `typedef struct name { ... } name;`, and no variable, function
+  or field reuses a type name.
 - `clang-format -i whoson.c` before committing; `.clang-format` is the
   authority, and CI checks the result against clang-format 23.1.5.
 - Comments say why, not what, and the file header says what the control-block
