@@ -30,10 +30,10 @@ Three types of session are listed, and nothing else:
   machinery, different logon procedure. Any other procedure z/OSMF is
   configured with can be added to `WHOSON_ZOSMF_PROCS`.
 - `SSH` — a process whose parent is an `sshd` (or `sshd-session`) and which is
-  not itself an `sshd`. sshd forks that worker per connection; the listener
-  has no `sshd` parent. A connection that has not authenticated yet is
-  excluded by the same rule, and a port-forward-only connection has no such
-  child, so neither is listed.
+  not itself an `sshd` and not the sftp subsystem (`sftp-server`). sshd forks
+  that worker per connection; the listener has no `sshd` parent. A connection
+  that has not authenticated yet is excluded by the same rule, and a
+  port-forward-only connection has no such child, so neither is listed.
 
 Started tasks, OMVS daemons and the processes inside a session are not
 sessions and are not listed: `TCPIP`, `CEA`, `IZUSVR` and the shells behind an

@@ -36,7 +36,9 @@ syntax (`?=` is out), and let `make -n` stay free of side effects.
 
 - Warnings are bugs. The tree builds with `-Wall -Wextra -Wpedantic -Wshadow
   -Wconversion`; a warning from any of them, or from `clang-tidy` with
-  `.clang-tidy`, gets fixed rather than silenced.
+  `.clang-tidy`, gets fixed rather than silenced. `.clang-tidy` needs the z/OS
+  headers (`<sys/ps.h>`), so only a z/OS build environment can run it; the
+  Ubuntu CI job enforces clang-format, not clang-tidy.
 - `clang-format -i whoson.c` before committing; `.clang-format` is the
   authority, and CI checks the result against clang-format 23.1.5.
 - Comments say why, not what, and the file header says what the control-block

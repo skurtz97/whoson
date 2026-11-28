@@ -28,11 +28,11 @@ export ZOPEN_CONFIGURE="skip"
 # would replace them.  The port only passes the compiler zopen detected.
 # These strings are eval'd at build time, when PATH and CC are set.
 export ZOPEN_MAKE_MINIMAL="1"
-export ZOPEN_MAKE_OPTS='CC=${CC:-clang}'
+export ZOPEN_MAKE_OPTS='CCDIR="$(dirname "${CC:?zopen did not set CC}")" CCNAME="$(basename "${CC:?zopen did not set CC}")"'
 export ZOPEN_CHECK="make"
-export ZOPEN_CHECK_OPTS='check CC=${CC:-clang}'
+export ZOPEN_CHECK_OPTS='check CCDIR="$(dirname "${CC:?zopen did not set CC}")" CCNAME="$(basename "${CC:?zopen did not set CC}")"'
 export ZOPEN_CHECK_MINIMAL="1"
-export ZOPEN_INSTALL_OPTS='install CC=${CC:-clang} PREFIX=$ZOPEN_INSTALL_DIR'
+export ZOPEN_INSTALL_OPTS='install CCDIR="$(dirname "${CC:?zopen did not set CC}")" CCNAME="$(basename "${CC:?zopen did not set CC}")" PREFIX=$ZOPEN_INSTALL_DIR'
 export ZOPEN_INSTALL_MINIMAL="1"
 
 # `make check` runs the binary once: its only job is to prove the program
