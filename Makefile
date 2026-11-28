@@ -36,11 +36,7 @@ BINDIR    = $(PREFIX)/bin
 # reports it through --version.
 VERSION   = 1.1.0
 CCDIR     = /usr/lpp/IBM/cnw/v2r2/openxl/bin
-CCNAME    = ibm-clang
-CC        = $(CCDIR)/$(CCNAME)
-# The listing formatter ships beside the compiler; the zopen buildenv overrides
-# CCDIR/CCNAME, so the binary and the listing always use one toolchain.
-LISTFMT   = $(CCDIR)/ibm-clang-listing-formatter
+CC        = $(CCDIR)/ibm-clang
 CPPFLAGS  = -D_XOPEN_SOURCE=600 -D_POSIX_C_SOURCE=200809L -D_ALL_SOURCE \
 	    -D_EXT -D_OPEN_SYS -D_OPEN_SYS_FILE_EXT \
 	    -DWHOSON_VERSION=\"$(VERSION)\"
@@ -61,7 +57,7 @@ whoson: whoson.c
 # disagree; whoson.json is the intermediate the formatter reads.
 list:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -mzos-listing=json -mzos-listing-file-name=whoson.json -o whoson whoson.c
-	$(LISTFMT) whoson.json > whoson.listing
+	"$$(dirname "$$(command -v $(CC))")/ibm-clang-listing-formatter" whoson.json > whoson.listing
 
 # CEE's heap checker catches overruns; RPTSTG prints the storage report at
 # exit, which is how leaks show up without a debugger.
