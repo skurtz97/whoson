@@ -36,7 +36,10 @@ BINDIR    = $(PREFIX)/bin
 # reports it through --version.
 VERSION   = 1.1.0
 CCDIR     = /usr/lpp/IBM/cnw/v2r2/openxl/bin
-CC        = $(CCDIR)/ibm-clang
+CCNAME    = ibm-clang
+CC        = $(CCDIR)/$(CCNAME)
+# The listing formatter ships beside the compiler; the zopen buildenv overrides
+# CCDIR/CCNAME, so the binary and the listing always use one toolchain.
 LISTFMT   = $(CCDIR)/ibm-clang-listing-formatter
 CPPFLAGS  = -D_XOPEN_SOURCE=600 -D_POSIX_C_SOURCE=200809L -D_ALL_SOURCE \
 	    -D_EXT -D_OPEN_SYS -D_OPEN_SYS_FILE_EXT \
