@@ -124,17 +124,21 @@ accept. Names read out of control blocks arrive in EBCDIC and are converted
 once, as they are copied.
 
 Output does not go through `printf`, and it does not guess from `isatty()`.
-The source and the program are ISO8859-1 (CCSID 819). `emit()` looks at the
-destination's tag and sets the descriptor up the way [zopen][zopen] does:
-a text file is tagged ISO8859-1 and receives ASCII (an untagged file is
-tagged 819 first, so `whoson > out` produces a tagged ASCII file); a terminal,
-a pipe or an EBCDIC-tagged file is written as IBM-1047 and the C runtime
-converts the ASCII writes to EBCDIC through `fcntl(F_CONTROL_CVT)`. The
-descriptor's saved setting is restored before exit, so the shell's own output
-is not affected. That works the
-same whether `_BPXK_AUTOCVT` is on or off, and on both a tty and a pipe,
-where `printf` and a raw `write()` each get one of the two wrong. Help and
-error text go through the same `emit()`.
+The source and the program are ISO8859-1 (CCSID 819). `emit()` follows the
+[zopen][zopen] convention where it describes the reader: a text file is
+tagged
+ISO8859-1 and receives ASCII (an untagged file is tagged 819 first, so
+`whoson > out` produces a tagged ASCII file), and a file tagged IBM-1047 is
+given EBCDIC, converted with `__a2e_l()`. A terminal or a pipe gets the ASCII
+bytes whatever its tag says: an ssh pty is tagged IBM-1047 even though the
+client reading it decodes ASCII, so the rule for a terminal is the readable
+one, not the labelled one. The descriptor's conversion setting
+(`fcntl(F_CONTROL_CVT)`) is never changed, because a pty is shared with the
+shell that started `whoson`: switching it on made the shell's next prompt and
+every later builtin write come out as EBCDIC at an ASCII terminal. That
+works the same whether `_BPXK_AUTOCVT` is on or off, and on both a tty and a
+pipe, where `printf` and a raw `write()` each get one of the two wrong. Help
+and error text go through the same `emit()`.
 
 [zopen]: https://zopen.community/Guides/CommonSolutions
 [zopen-guide]: https://zopen.community/Guides/Porting

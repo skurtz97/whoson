@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Running `whoson` no longer changes what the shell writes after it exits.
+  It used to switch character conversion on for its own stdout and stderr,
+  which are the shell's open file descriptions, so on an ASCII terminal the
+  next prompt, echo or builtin came out as EBCDIC bytes, rendering as
+  undecodable glyphs until the terminal was reset. `emit()` now converts an
+  EBCDIC destination itself, and a terminal or pipe always gets ASCII, so the
+  table stays readable through `head`, `grep` or `od` as well.
 - The CPU column prints a compact duration (`2.34s`, `12m31s`, `1h02m`,
   `3d04h`) instead of `hours:minutes:seconds`, so a long session no longer
   reads `1947:50:11`.
