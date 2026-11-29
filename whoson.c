@@ -84,52 +84,71 @@
 #define ASVT_ENTY_OFF 0x210u
 #define ASVT_ACRONYM 0xC1E2E5E3u /* "ASVT" in EBCDIC */
 #define ASCB_ACRONYM 0xC1E2C3C2u /* "ASCB" in EBCDIC */
+#define CSCB_ACRONYM 0xC3E2C3C2u /* "CSCB" in EBCDIC */
+#define ASSB_ACRONYM 0xC1E2E2C2u /* "ASSB" in EBCDIC */
 
-/* Field offsets are checked against these overlays (static_assert below).
+/* Packed so the compiler adds no padding of its own: every offset is the sum
+ * of the field widths, and the static asserts pin the fields the walk reads.
  * The overlays describe layout only; every read goes through the accessors,
  * so the compiler never assumes the block is stable. */
-typedef struct ascb {
-    uint32_t ascbascb;
-    unsigned char pad0[0x24 - 0x04];
-    uint16_t ascbasid;
-    unsigned char pad1[0x38 - 0x26];
-    uint32_t ascbcscb;
-    uint32_t ascbtsb;
-    uint64_t ascbejst;
-    unsigned char pad2[0xAC - 0x48];
-    uint32_t ascbjbni;
-    uint32_t ascbjbns;
-    unsigned char pad3[0xC8 - 0xB4];
-    uint64_t ascbsrbt;
-    unsigned char pad4[0x150 - 0xD0];
-    uint32_t ascbassb;
+typedef struct __attribute__((packed)) ascb {
+    uint32_t ascbascb; /* X'00' eye-catcher */
+    unsigned char ascbresv0[0x24 - 0x04];
+    uint16_t ascbasid; /* X'24' */
+    unsigned char ascbresv1[0x38 - 0x26];
+    uint32_t ascbcscb; /* X'38' */
+    uint32_t ascbtsb;  /* X'3C' */
+    uint64_t ascbejst; /* X'40' TCB CPU in TOD units */
+    unsigned char ascbresv2[0xAC - 0x48];
+    uint32_t ascbjbni; /* X'AC' */
+    uint32_t ascbjbns; /* X'B0' */
+    unsigned char ascbresv3[0xC8 - 0xB4];
+    uint64_t ascbsrbt; /* X'C8' SRB CPU in TOD units */
+    unsigned char ascbresv4[0x150 - 0xD0];
+    uint32_t ascbassb; /* X'150' */
 } ascb;
 
-typedef struct cscb {
-    unsigned char pad0[0x08];
-    char chkey[8];
-    char chcls[8];
-    unsigned char pad1[0x1C - 0x18];
-    unsigned char chtrkid;
+typedef struct __attribute__((packed)) cscb {
+    uint32_t chptr;      /* X'00' */
+    unsigned char chvcd; /* X'04' */
+    unsigned char chsze; /* X'05' */
+    unsigned char chresv0[0x08 - 0x06];
+    char chkey[8];         /* X'08' userid */
+    char chcls[8];         /* X'10' logon procedure */
+    uint32_t chunit;       /* X'18' */
+    unsigned char chtrkid; /* X'1C' X'01' is a TSO/E session */
+    unsigned char chresv1; /* X'1D' */
+    uint16_t chasid;       /* X'1E' address space id */
+    unsigned char chresv2[0xD8 - 0x20];
+    char chcscbid[4]; /* X'D8' eye-catcher */
 } cscb;
 
-typedef struct assb {
-    unsigned char pad[0x160];
-    uint64_t assbasst;
+typedef struct __attribute__((packed)) assb {
+    char assbassb[4]; /* X'000' eye-catcher */
+    unsigned char assbresv[0x160 - 0x04];
+    uint64_t assbasst; /* X'160' preemptable SRB CPU in TOD units */
 } assb;
 
-_Static_assert(offsetof(ascb, ascbasid) == 0x24, "ASCBASID");
-_Static_assert(offsetof(ascb, ascbcscb) == 0x38, "ASCBCSCB");
-_Static_assert(offsetof(ascb, ascbtsb) == 0x3C, "ASCBTSB");
-_Static_assert(offsetof(ascb, ascbejst) == 0x40, "ASCBEJST");
-_Static_assert(offsetof(ascb, ascbjbni) == 0xAC, "ASCBJBNI");
-_Static_assert(offsetof(ascb, ascbjbns) == 0xB0, "ASCBJBNS");
-_Static_assert(offsetof(ascb, ascbsrbt) == 0xC8, "ASCBSRBT");
-_Static_assert(offsetof(ascb, ascbassb) == 0x150, "ASCBASSB");
-_Static_assert(offsetof(cscb, chkey) == 0x08, "CHKEY");
-_Static_assert(offsetof(cscb, chcls) == 0x10, "CHCLS");
-_Static_assert(offsetof(cscb, chtrkid) == 0x1C, "CHTRKID");
-_Static_assert(offsetof(assb, assbasst) == 0x160, "ASSBASST");
+static_assert(alignof(ascb) == 1);
+static_assert(alignof(cscb) == 1);
+static_assert(alignof(assb) == 1);
+static_assert(sizeof(ascb) == 0x154);
+static_assert(sizeof(cscb) == 0xDC);
+static_assert(sizeof(assb) == 0x168);
+static_assert(offsetof(ascb, ascbasid) == 0x24, "ASCBASID");
+static_assert(offsetof(ascb, ascbcscb) == 0x38, "ASCBCSCB");
+static_assert(offsetof(ascb, ascbtsb) == 0x3C, "ASCBTSB");
+static_assert(offsetof(ascb, ascbejst) == 0x40, "ASCBEJST");
+static_assert(offsetof(ascb, ascbjbni) == 0xAC, "ASCBJBNI");
+static_assert(offsetof(ascb, ascbjbns) == 0xB0, "ASCBJBNS");
+static_assert(offsetof(ascb, ascbsrbt) == 0xC8, "ASCBSRBT");
+static_assert(offsetof(ascb, ascbassb) == 0x150, "ASCBASSB");
+static_assert(offsetof(cscb, chkey) == 0x08, "CHKEY");
+static_assert(offsetof(cscb, chcls) == 0x10, "CHCLS");
+static_assert(offsetof(cscb, chtrkid) == 0x1C, "CHTRKID");
+static_assert(offsetof(cscb, chasid) == 0x1E, "CHASID");
+static_assert(offsetof(cscb, chcscbid) == 0xD8, "CHCSCBID");
+static_assert(offsetof(assb, assbasst) == 0x160, "ASSBASST");
 
 /* One address space, as read from its ASCB, indexed by ASID - 1. */
 typedef struct space {
@@ -441,10 +460,16 @@ static int scan_one(unsigned idx, uint32_t entry, uint32_t entries,
         uint32_t assb_addr =
             read_u32(ascb_addr + (uint32_t)offsetof(ascb, ascbassb));
 
-        if (assb_addr != 0)
+        if (assb_addr != 0 && read_u32(assb_addr) == ASSB_ACRONYM)
             tod += read_u64(assb_addr + (uint32_t)offsetof(assb, assbasst));
     }
-    if (cscb_addr != 0) {
+    /* A CSCB that has already been released can still be reachable through a
+     * stale ASCB pointer; its eye-catcher and CHASID say whether the block
+     * still belongs to this address space. */
+    if (cscb_addr != 0 &&
+        read_u32(cscb_addr + (uint32_t)offsetof(cscb, chcscbid)) ==
+            CSCB_ACRONYM &&
+        read_u16(cscb_addr + (uint32_t)offsetof(cscb, chasid)) == asid) {
         read_name(cscb_addr + (uint32_t)offsetof(cscb, chkey), key,
                   sizeof(key));
         read_name(cscb_addr + (uint32_t)offsetof(cscb, chcls), cls,
@@ -917,12 +942,25 @@ static int cmp_rows(const void *a, const void *b) {
     return 0;
 }
 
-/* TOD units are 2^-12 microseconds; print the total as h:mm:ss. */
+/* TOD units are 2^-12 microseconds. Print a duration in the largest unit
+ * that keeps it short: hundredths of a second under a minute, then whole
+ * minutes, hours and days. A long session could otherwise read 1947:50:11. */
 static void fmt_cpu(uint64_t us, char *out, size_t outlen) {
-    uint64_t secs = (us + 500000u) / 1000000u;
+    uint64_t hundredths = (us + 5000u) / 10000u;
+    uint64_t secs = hundredths / 100u;
 
-    snprintf(out, outlen, "%" PRIu64 ":%02" PRIu64 ":%02" PRIu64, secs / 3600u,
-             secs % 3600u / 60u, secs % 60u);
+    if (secs < 60u)
+        snprintf(out, outlen, "%" PRIu64 ".%02" PRIu64 "s", secs,
+                 hundredths % 100u);
+    else if (secs < 3600u)
+        snprintf(out, outlen, "%" PRIu64 "m%02" PRIu64 "s", secs / 60u,
+                 secs % 60u);
+    else if (secs < 86400u)
+        snprintf(out, outlen, "%" PRIu64 "h%02" PRIu64 "m", secs / 3600u,
+                 secs % 3600u / 60u);
+    else
+        snprintf(out, outlen, "%" PRIu64 "d%02" PRIu64 "h", secs / 86400u,
+                 secs % 86400u / 3600u);
 }
 
 typedef struct outbuf {

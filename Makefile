@@ -40,7 +40,7 @@ CC        = $(CCDIR)/ibm-clang
 CPPFLAGS  = -D_XOPEN_SOURCE=600 -D_POSIX_C_SOURCE=200809L -D_ALL_SOURCE \
 	    -D_EXT -D_OPEN_SYS -D_OPEN_SYS_FILE_EXT \
 	    -DWHOSON_VERSION=\"$(VERSION)\"
-CFLAGS    = -std=c17 -O3 -m64 -mzos-target=zosv2r5 -fzos-le-char-mode=ascii \
+CFLAGS    = -std=c23 -O3 -m64 -mzos-target=zosv2r5 -fzos-le-char-mode=ascii \
 	    -Wall -Wextra -Wpedantic -Wshadow -Wconversion
 CEEOPTS   = HEAPCHK(ON,1,32),RPTSTG(ON),FILETAG(AUTOCVT,AUTOTAG),POSIX(ON)
 

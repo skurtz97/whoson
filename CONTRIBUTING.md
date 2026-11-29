@@ -4,7 +4,7 @@ Small tool, small rules.
 
 ## Building
 
-whoson is a single C17 file with no external library, so it builds on z/OS
+whoson is a single C23 file with no external library, so it builds on z/OS
 and nowhere else:
 
 ```sh

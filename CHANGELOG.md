@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- The CPU column prints a compact duration (`2.34s`, `12m31s`, `1h02m`,
+  `3d04h`) instead of `hours:minutes:seconds`, so a long session no longer
+  reads `1947:50:11`.
+- The ASCB, CSCB and ASSB overlays are packed C23 structs with every offset
+  the walk reads pinned by `static_assert`; hand-written padding arrays are
+  gone.
+- The CSCB is validated by its eye-catcher and `CHASID`, and the ASSB by its
+  eye-catcher, before either supplies a userid, logon procedure or CPU time.
+
 ## 1.1.0
 
 Rewritten to read the system directly, and packaged as a zopen port. This is

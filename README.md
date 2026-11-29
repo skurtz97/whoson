@@ -10,9 +10,9 @@ with the address space, the job name, the logon procedure and its CPU time.
 ```text
 $ whoson
 USER     TYPE   ASID JOBNAME  LOGONPROC  PID      CPU
-CBT002   TSO/E  0046 CBT002   CBT002     -        0:12:31
-SKURTZ   z/OSMF 003D SKURTZ   IZUFPROC   -        0:03:41
-SKURTZ   SSH    004C SKURTZ   -          33555303 0:00:02
+CBT002   TSO/E  0046 CBT002   CBT002     -        12m31s
+SKURTZ   z/OSMF 003D SKURTZ   IZUFPROC   -        3m41s
+SKURTZ   SSH    004C SKURTZ   -          33555303 2.00s
 ```
 
 Three types of session are listed, and nothing else:
@@ -47,7 +47,8 @@ CSCB key (`CHKEY`), the userid for a TSO/E session, and the POSIX effective
 uid for an SSH session. `ASID` is the address space id, `PID` the POSIX
 process id where one exists (`-` for a session that has none), and `CPU` is
 TCB time (`ASCBEJST`) plus SRB time (`ASCBSRBT`) plus additional preemptable
-SRB time (`ASSBASST`) as `hours:minutes:seconds`. All three are TOD-clock
+SRB time (`ASSBASST`) as a compact duration (`2.34s`, `12m31s`, `1h02m`,
+`3d04h`). All three are TOD-clock
 accumulators, so the low 12 bits are the fraction, not 1024-microsecond
 units.
 
