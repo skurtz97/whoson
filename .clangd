@@ -3,8 +3,9 @@
 # macros here.
 CompileFlags:
   Add: [-std=c23, -D_XOPEN_SOURCE=600, -D_POSIX_C_SOURCE=200809L,
-        -D_ALL_SOURCE, -D_EXT, -D_OPEN_SYS, -D_OPEN_SYS_FILE_EXT,
-        -Wall, -Wextra, -Wshadow, -Wconversion]
+        -D_ALL_SOURCE, -D_EXT, -D_OPEN_SYS, -D_OPEN_SYS_FILE_EXT=1,
+        -Wall, -Wextra, -Wshadow, -Wconversion, -Wstrict-prototypes,
+        -Wmissing-prototypes]
   # IBM Open XL only: the editor is not that compiler.
   Remove: [-fzos-le-char-mode=*, -m64]
 
@@ -32,8 +33,9 @@ Diagnostics:
     FastCheckFilter: Strict
     # Two checks .clang-tidy already switches off or allows.  clangd applies
     # its CheckOptions unevenly between clang-tidy versions, so name them
-    # here too.  The tree writes `if (ptr)` and spells C11 keywords such as
-    # _Static_assert, which are the implementation's namespace to define.
+    # here too.  The tree writes `if (ptr)` and depends on compiler-only
+    # spellings such as `__attribute__`, which is the implementation's
+    # namespace to define.
     Remove:
       - readability-implicit-bool-conversion
       - bugprone-reserved-identifier
