@@ -3,12 +3,14 @@
 ## Unreleased
 
 - Running `whoson` no longer changes what the shell writes after it exits.
-  It used to switch character conversion on for its own stdout and stderr,
-  which are the shell's open file descriptions, so on an ASCII terminal the
-  next prompt, echo or builtin came out as EBCDIC bytes, rendering as
-  undecodable glyphs until the terminal was reset. `emit()` now converts an
-  EBCDIC destination itself, and a terminal or pipe always gets ASCII, so the
-  table stays readable through `head`, `grep` or `od` as well.
+  It switched character conversion on for its own stdout and stderr, which
+  are the shell's open file descriptions, and put back what `QUERYCVT`
+  reported, which is "on" for a 1047-tagged ssh pty: the shell then wrote
+  every later prompt, echo and builtin as EBCDIC at an ASCII terminal, and
+  the session stayed unreadable until the terminal was reset. The setting is
+  now switched off before exit. Untagged descriptors are only tagged when
+  they are regular files, so the table stays readable through `head`, `grep`
+  or `od` as well as at the terminal.
 - The CPU column prints a compact duration (`2.34s`, `12m31s`, `1h02m`,
   `3d04h`) instead of `hours:minutes:seconds`, so a long session no longer
   reads `1947:50:11`.
@@ -18,9 +20,11 @@
 - The CSCB is validated by its eye-catcher and `CHASID`, and the ASSB by its
   eye-catcher, before either supplies a userid, logon procedure or CPU time.
 - The runtime's own diagnostics, and the `ps` child's storage report, are
-  written as text instead of EBCDIC: an untagged stdout or stderr is tagged
-  ISO8859-1 at startup, so `make check` no longer fills an ASCII terminal or
-  log with undecodable bytes.
+  written as text instead of EBCDIC: a stdout or stderr that is a regular file
+  is tagged ISO8859-1 at startup, so `make check > log 2>&1` gets readable
+  text. An interactive `make check` still has the runtime write its report
+  straight at the terminal, which is the runtime's own choice of descriptor
+  and not something `emit()` can convert.
 - The source follows `C-PROGRAMMING-STANDARDS.md`: C23 (`nullptr`,
   `constexpr` widths, `static_assert`), a Doxygen block on every function,
   type and global, `-Wstrict-prototypes -Wmissing-prototypes`, and

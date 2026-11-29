@@ -32,16 +32,23 @@
  * synchronously for an unmapped common-storage read; ISO C leaves that
  * implementation-defined, but the platform does it.
  *
- * Character conversion follows the zopen conventions where they describe the
- * reader: source and output are ISO8859-1 (CCSID 819), a text file with no
- * tag (or a non-EBCDIC tag) is tagged 819 and receives ASCII, and a file
- * tagged IBM-1047 receives EBCDIC, converted here with __a2e_l(). A terminal
- * or pipe is written as ASCII whatever its tag says, because an ssh pty is
- * tagged IBM-1047 while the client that reads it decodes ASCII. A
- * descriptor's own conversion setting is never changed: it belongs to the
- * open file description, which the calling shell shares, and switching it on
- * left the shell writing EBCDIC at a terminal after whoson exited. Nothing is
+ * Character conversion follows the zopen conventions: source and output are
+ * ISO8859-1 (CCSID 819) and the descriptor's tag says what the destination
+ * expects. A text file with no tag (or a non-EBCDIC tag) is tagged 819 and
+ * receives ASCII; an EBCDIC file, terminal or pipe is written as IBM-1047 and
+ * the C runtime converts the ASCII writes (fcntl F_CONTROL_CVT). Nothing is
  * decided from isatty(), and no byte is converted twice.
+ *
+ * Only a regular file is tagged here. An ssh pty is labelled IBM-1047 while
+ * the client decoding it still wants ASCII, so tagging a terminal or a pipe
+ * 819 would make emit() write raw ASCII at it and garble the output: those
+ * keep their tag and are converted, which is what arrives readable.
+ *
+ * Standard output and standard error are the calling shell's own open file
+ * descriptions, so their conversion setting is turned off before exit. It
+ * cannot be put back from QUERYCVT: that reports the setting in effect (on
+ * for a 1047-tagged pty), and arming it left the shell writing EBCDIC at the
+ * terminal after whoson exited.
  */
 
 #include <ctype.h>
@@ -255,15 +262,19 @@ static sigjmp_buf fault_env;
 /** @brief Non-zero while a guarded read is in progress. */
 static volatile sig_atomic_t fault_armed;
 
+/** @brief Turn conversion off for the shell's descriptors, from a handler. */
+static void disarm_cvt(void);
+
 static void vmessage(bool usage, const char *fmt, va_list ap) PRINTFLIKE(2, 0);
 static void error_msg(const char *fmt, ...) PRINTFLIKE(1, 2);
 static void usage_error(const char *fmt, ...) PRINTFLIKE(1, 2);
 
 /** @brief Turn a faulting read of an address space that went away into a
- * skipped row; otherwise die. */
+ * skipped row; otherwise leave the shell's descriptors alone and die. */
 static void on_fault(int sig) {
     if (fault_armed)
         siglongjmp(fault_env, 1);
+    disarm_cvt();
     _exit(128 + sig);
 }
 
@@ -370,6 +381,20 @@ static int set_cvt(int fd, int cmd, int pccsid, int fccsid) {
     return fcntl(fd, F_CONTROL_CVT, &c);
 }
 
+/**
+ * @brief Turn automatic conversion off for stdout and stderr.
+ *
+ * The setting belongs to the open file description, which the calling shell
+ * keeps after whoson exits, so leaving ours behind would change the shell's
+ * own output. Turning it off, rather than re-applying what QUERYCVT reported,
+ * is what makes the shell's writes come out as the ASCII it sends. Only
+ * fcntl(), which is async-signal-safe, is used here.
+ */
+static void disarm_cvt(void) {
+    (void)set_cvt(STDOUT_FILENO, SETCVTOFF, 0, 0);
+    (void)set_cvt(STDERR_FILENO, SETCVTOFF, 0, 0);
+}
+
 /** @brief Whether a stat structure says the file is EBCDIC text. */
 static bool ebcdic_tag(const struct stat *st) {
     return st->st_tag.ft_txtflag &&
@@ -379,27 +404,47 @@ static bool ebcdic_tag(const struct stat *st) {
 /**
  * @brief Write buf in the character set fd expects.
  *
- * A regular file follows its tag: an untagged one is tagged ISO8859-1 and
- * gets ASCII, an EBCDIC one gets EBCDIC. A terminal, pipe or socket gets the
- * ASCII bytes whatever its tag says - an ssh pty is tagged IBM-1047 although
- * the client on the other end decodes ASCII, so the tag does not describe
- * what the reader wants. The descriptor's conversion setting is never
- * changed: a pty is shared with the calling shell, and switching it on made
- * the shell's own later output EBCDIC.
+ * Files are the ASCII half of the zopen rule; terminals, pipes and
+ * EBCDIC-tagged files are IBM-1047. Only a file's tag is changed (an untagged
+ * file becomes ISO8859-1); a pipe or pty keeps its tag and just gets the
+ * conversion, so the runtime's own output to the same descriptor is not
+ * relabelled.
  * @param fd   descriptor
- * @param buf  ASCII bytes; converted in place when the destination is an
- *             EBCDIC file
+ * @param buf  ASCII bytes; converted in place when the destination wants
+ *             EBCDIC
  * @param len  byte count
  */
 static void emit(int fd, char *buf, size_t len) {
     struct stat st;
+    bool ascii = false;
+    int fccsid = 1047;
 
-    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
-        if (!st.st_tag.ft_txtflag || st.st_tag.ft_ccsid == 0)
-            (void)tag_fd(fd, 819);
-        else if (ebcdic_tag(&st))
-            __a2e_l(buf, len);
+    if (fstat(fd, &st) == 0) {
+        if (S_ISREG(st.st_mode)) {
+            ascii = !ebcdic_tag(&st);
+            if (ascii && (!st.st_tag.ft_txtflag || st.st_tag.ft_ccsid == 0))
+                (void)tag_fd(fd, 819);
+        } else if (S_ISSOCK(st.st_mode)) {
+            ascii = true;
+        } else if (st.st_tag.ft_txtflag && st.st_tag.ft_ccsid != 0 &&
+                   !ebcdic_tag(&st)) {
+            ascii = true; /* a pipe or pty that asked for ASCII */
+        } else if (ebcdic_tag(&st)) {
+            fccsid = (int)st.st_tag.ft_ccsid;
+        }
     }
+    if (ascii) {
+        (void)set_cvt(fd, SETCVTOFF, 0, 0);
+        write_all(fd, buf, len);
+        return;
+    }
+    if (set_cvt(fd, SETCVTON, 819, fccsid) == 0) {
+        write_all(fd, buf, len);
+        return;
+    }
+    /* No fcntl support (fstat failed): convert by hand. */
+    (void)set_cvt(fd, SETCVTOFF, 0, 0);
+    __a2e_l(buf, len);
     write_all(fd, buf, len);
 }
 
@@ -621,18 +666,19 @@ static void ascb_scan(uint32_t entries, unsigned maxu, space *snap,
     }
 }
 
-/** @brief Tag an untagged pipe or file ISO8859-1 before anything writes.
+/** @brief Tag an untagged regular file ISO8859-1 before anything writes.
  *
  * The runtime prints its own diagnostics -- and the ps child prints its
- * storage report -- as EBCDIC text, which reaches an ASCII terminal or log
- * as a wall of undecodable bytes unless the descriptor says it is text.
- * A terminal carries its own tag and is left alone.
+ * storage report -- as EBCDIC text, which reaches an ASCII log as a wall of
+ * undecodable bytes unless the descriptor says it is text. A terminal or a
+ * pipe is left alone: it carries the tag the environment gave it, and emit()
+ * converts for it.
  * @param fd  descriptor to tag when it has no text tag yet
  */
 static void tag_untagged(int fd) {
     struct stat st;
 
-    if (fstat(fd, &st) != 0 || S_ISCHR(st.st_mode))
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
         return;
     if (st.st_tag.ft_txtflag && st.st_tag.ft_ccsid != 0)
         return;
@@ -1257,6 +1303,7 @@ int main(int argc, char **argv) {
 
     tag_untagged(STDOUT_FILENO);
     tag_untagged(STDERR_FILENO);
+    (void)atexit(disarm_cvt);
     for (arg = 1; arg < argc; arg++) {
         if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
             emit_str(STDOUT_FILENO, usage_text);

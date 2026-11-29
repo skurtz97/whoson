@@ -17,11 +17,11 @@
 # the ASCII mode is ever dropped, -m64 goes with it.
 #
 # ASCII character mode is deliberate: the source is tagged ISO8859-1, so
-# literals stay ASCII. Output is converted from the descriptor's tag by
-# emit(): a file becomes ISO8859-1 (CCSID 819), or receives EBCDIC converted
-# with __a2e_l() when it is tagged IBM-1047; a terminal or pipe gets ASCII
-# whatever its tag says. _OPEN_SYS and _OPEN_SYS_FILE_EXT expose __fchattr(),
-# attrib_t and F_CONTROL_CVT (which tells read() what ps wrote).
+# literals stay ASCII. Output is converted by the C runtime from the
+# descriptor's tag (emit()): an untagged file is tagged ISO8859-1 (CCSID 819),
+# a terminal, pipe or EBCDIC file IBM-1047, and the tag also tells read() what
+# ps wrote. _OPEN_SYS and _OPEN_SYS_FILE_EXT expose __fchattr(), attrib_t and
+# F_CONTROL_CVT.
 #
 # Every build is the release build: -O3, no -g, and a z/OS program object has
 # no symbol table to remove.
