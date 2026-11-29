@@ -38,13 +38,14 @@ VERSION   = 1.1.0
 CCDIR     = /usr/lpp/IBM/cnw/v2r2/openxl/bin
 CC        = $(CCDIR)/ibm-clang
 CPPFLAGS  = -D_XOPEN_SOURCE=600 -D_POSIX_C_SOURCE=200809L -D_ALL_SOURCE \
-	    -D_EXT -D_OPEN_SYS -D_OPEN_SYS_FILE_EXT \
+	    -D_EXT -D_OPEN_SYS -D_OPEN_SYS_FILE_EXT=1 \
 	    -DWHOSON_VERSION=\"$(VERSION)\"
-CFLAGS    = -std=c17 -O3 -m64 -mzos-target=zosv2r5 -fzos-le-char-mode=ascii \
-	    -Wall -Wextra -Wpedantic -Wshadow -Wconversion
+CFLAGS    = -std=c23 -O3 -m64 -mzos-target=zosv2r5 -fzos-le-char-mode=ascii \
+	    -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
+	    -Wstrict-prototypes -Wmissing-prototypes
 CEEOPTS   = HEAPCHK(ON,1,32),RPTSTG(ON),FILETAG(AUTOCVT,AUTOTAG),POSIX(ON)
 
-.PHONY: all install check list clean
+.PHONY: all install check list format tidy clean
 
 all: whoson
 
@@ -65,6 +66,14 @@ install: whoson
 	mkdir -p $(BINDIR)
 	cp whoson $(BINDIR)/whoson
 	chmod 755 $(BINDIR)/whoson
+
+# The two gates that run off-platform, named as the standards document asks.
+# tidy needs the z/OS headers, so it only runs on z/OS.
+format:
+	clang-format -i whoson.c
+
+tidy:
+	clang-tidy whoson.c -- $(CPPFLAGS) -std=c23
 
 check: whoson
 	_CEE_RUNOPTS="$(CEEOPTS)" ./whoson

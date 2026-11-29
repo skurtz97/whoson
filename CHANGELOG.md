@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- The CPU column prints a compact duration (`2.34s`, `12m31s`, `1h02m`,
+  `3d04h`) instead of `hours:minutes:seconds`, so a long session no longer
+  reads `1947:50:11`.
+- The ASCB, CSCB and ASSB overlays are packed C23 structs with every offset
+  the walk reads pinned by `static_assert`; hand-written padding arrays are
+  gone.
+- The CSCB is validated by its eye-catcher and `CHASID`, and the ASSB by its
+  eye-catcher, before either supplies a userid, logon procedure or CPU time.
+- The runtime's own diagnostics, and the `ps` child's storage report, are
+  written as text instead of EBCDIC: an untagged stdout or stderr is tagged
+  ISO8859-1 at startup, so `make check` no longer fills an ASCII terminal or
+  log with undecodable bytes.
+- The source follows `C-PROGRAMMING-STANDARDS.md`: C23 (`nullptr`,
+  `constexpr` widths, `static_assert`), a Doxygen block on every function,
+  type and global, `-Wstrict-prototypes -Wmissing-prototypes`, and
+  `make format` / `make tidy` targets.
+
 ## 1.1.0
 
 Rewritten to read the system directly, and packaged as a zopen port. This is

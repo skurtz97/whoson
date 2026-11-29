@@ -3,14 +3,22 @@
 # The stable source is the release tarball, so the port builds exactly what
 # the GitHub release ships.  Bump WHOSON_VERSION together with Makefile's
 # VERSION and the release tag; the CI job checks the first two agree.
-# `zopen build -b DEV` uses the git tree instead.
-
+# `zopen build --build DEV` uses the git tree instead.
+#
+# The bump workflow reads this line and opens a pull request when a new
+# release tag appears.  It watches the git tags; ZOPEN_STABLE_URL stays the
+# release tarball so a build ships exactly the released archive.
+# bump: whoson-version /WHOSON_VERSION="(.*)"/ https://github.com/skurtz97/whoson.git|semver:*
 WHOSON_VERSION="1.1.0"
 
 export ZOPEN_PROJECT_NAME="whoson"
 export ZOPEN_NAME="whoson"
 export ZOPEN_BUILD_LINE="STABLE"
 export ZOPEN_CATEGORIES="utilities monitoring"
+# whoson is a single executable linked against libc; it needs no zopen
+# package at run time (ZOPEN_DONT_ADD_ZOSLIB_DEP below says the same for
+# zoslib).
+export ZOPEN_RUNTIME_DEPS=""
 export ZOPEN_STABLE_URL="https://github.com/skurtz97/whoson/releases/download/v${WHOSON_VERSION}/whoson-${WHOSON_VERSION}.tar.gz"
 export ZOPEN_STABLE_DEPS="make"
 export ZOPEN_DEV_URL="https://github.com/skurtz97/whoson.git"
