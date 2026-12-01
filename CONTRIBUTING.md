@@ -36,7 +36,7 @@ syntax (`?=` is out), and let `make -n` stay free of side effects.
 
 ## Style
 
-`C-PROGRAMMING-STANDARDS.md` is the authority for language level, types,
+`STANDARDS.md` is the authority for language level, types,
 comments and the Makefile targets; this list is only what a change here has to
 remember.
 

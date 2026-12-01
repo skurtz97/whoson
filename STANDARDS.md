@@ -272,4 +272,15 @@ Target naming conventions:
 * `check`: Run the test suite.
 * `format`: Run `clang-format -i` across all C headers and source files.
 * `tidy`: Run `clang-tidy` using `.clang-tidy`.
-* `clean`: Remove binaries and intermediate build artifacts.
+* `clean`: Remove binaries and intermediate build artifacts -- every one of them, by pattern rather than by an enumerated list of targets (§7.2).
+
+### 7.2 Build Output Discipline
+A build writes files, and where they land decides whether `clean` can be trusted. Every generated file is either under one generated directory or matchable by a name pattern, and `clean` deletes by those patterns instead of naming individual targets.
+
+* Generated files live under one directory: `build/` holds what a build writes and nothing else needs, including helpers compiled from `tests/tools/`, logs, scratch and the z/OS work directories. `docs/`, `cov/` and `tests/out/` are the same idea for the source reference, coverage and test output. A new generated directory is named in `clean` once, and nothing inside it ever is.
+* Products keep their own names, and those names are a pattern. A program the user runs cannot hide in `build/`: it is `zash`, beside `zash-asan`, `zash-ebcdic` and a hand-built `zash64`. The rule that keeps `clean` complete is that every product starts with the program name, so one `rm -f zash*` covers a variant nobody has thought of yet -- including the `zash64e23` an afternoon experiment leaves in the root.
+* What else the root collects is named `*.o` or `*.txt`: object files wherever an ad-hoc compile dropped them, and the log a suite or benchmark run was redirected into. Both are deleted by pattern, so no target ever has to add a line.
+* `clean` deletes by pattern, never by an enumerated list of targets. The list is correct the day it is written and stops being complete the first time a target is added, and the failure is silent: the tree fills with stale artifacts that a later build picks up or a `git status` has to explain, and every new variant becomes an edit plus a review.
+* Nothing under version control lives in a directory `clean` removes: a generator script goes next to what it generates (`formal/spec-pdf.sh` beside `formal/zash-spec.typ`), because `rm -rf build` has to stay safe to run at any time.
+* In-source builds are not prohibited: `make` is run from the source root and owns the build state there. This section fixes where the output goes and that `clean` removes all of it, not how the build is invoked.
+* The usual cure is an out-of-tree build -- one object directory, `clean` is one `rm -rf`, the source tree stays pristine. POSIX make cannot express it without the extensions §7.1 forbids (`VPATH`, `%.o: %.c`), the inference rule writes `$@` beside its prerequisite by definition, and a recursive `cd build && make -f ../Makefile` costs every target its relative paths. The naming discipline above gets the same guarantee -- one `rm -rf` plus one glob at the end -- while keeping the flat, portable makefile, and that is why the rule is about names.
