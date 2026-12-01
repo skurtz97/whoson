@@ -395,12 +395,20 @@ static bool cvt_known[2];
  * This has to run before emit() arms anything, or QUERYCVT reports our own
  * setting instead of the shell's. Only fcntl() is used, which is
  * async-signal-safe, so the fault handler can restore the saved setting too.
+ *
+ * A pipe has no setting of its own to put back: QUERYCVT answers for the
+ * asking program, not for the descriptor, and restoring that answer pins a
+ * CCSID the next writer inherits. Pipes and sockets therefore keep the
+ * conversion off, which is what any writer of ASCII expects, and only a
+ * terminal's setting is saved.
  */
 static void save_cvt(void) {
     struct f_cnvrt c;
     int fd;
 
     for (fd = STDOUT_FILENO; fd <= STDERR_FILENO; fd++) {
+        if (!isatty(fd))
+            continue;
         c.cvtcmd = QUERYCVT;
         c.pccsid = 0;
         c.fccsid = 0;
@@ -463,11 +471,12 @@ static void emit(int fd, char *buf, size_t len) {
         write_all(fd, buf, len);
         return;
     }
-    if (set_cvt(fd, SETCVTON, 819, fccsid) == 0) {
+    if (isatty(fd) && set_cvt(fd, SETCVTON, 819, fccsid) == 0) {
         write_all(fd, buf, len);
         return;
     }
-    /* No fcntl support (fstat failed): convert by hand. */
+    /* A pipe, or no fcntl support: convert by hand rather than leave a
+     * CCSID pinned on a descriptor another program will write to. */
     (void)set_cvt(fd, SETCVTOFF, 0, 0);
     __a2e_l(buf, len);
     write_all(fd, buf, len);
