@@ -61,7 +61,8 @@ remember.
 
 ## Changes
 
-- One PR per change, branched from `main`, merged through the PR.
+- One PR per change, branched from `main`, merged through the PR, and squashed
+  (`gh pr merge --squash`) so `main` reads one commit per change.
 - Touching how a control block or a `ps` row is parsed means saying which field
   was wrong and what the probe or `ps` showed. Do not adjust an example to make
   a claim true.
