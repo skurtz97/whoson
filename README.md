@@ -124,17 +124,23 @@ accept. Names read out of control blocks arrive in EBCDIC and are converted
 once, as they are copied.
 
 Output does not go through `printf`, and it does not guess from `isatty()`.
-The source and the program are ISO8859-1 (CCSID 819). `emit()` looks at the
-destination's tag and sets the descriptor up the way [zopen][zopen] does:
-a text file is tagged ISO8859-1 and receives ASCII (an untagged file is
-tagged 819 first, so `whoson > out` produces a tagged ASCII file); a terminal,
-a pipe or an EBCDIC-tagged file is written as IBM-1047 and the C runtime
-converts the ASCII writes to EBCDIC through `fcntl(F_CONTROL_CVT)`. The
-descriptor's saved setting is restored before exit, so the shell's own output
-is not affected. That works the
-same whether `_BPXK_AUTOCVT` is on or off, and on both a tty and a pipe,
-where `printf` and a raw `write()` each get one of the two wrong. Help and
-error text go through the same `emit()`.
+The source and the program are ISO8859-1 (CCSID 819). `emit()` follows the
+[zopen][zopen] convention, with one correction that this platform needs. A
+text file is tagged ISO8859-1 and receives ASCII (an untagged file is tagged
+819 first, so `whoson > out` produces a tagged ASCII file), and a file or a
+terminal is written as IBM-1047 with the C runtime converting the ASCII
+writes through `fcntl(F_CONTROL_CVT)`. Only a regular file is tagged: an ssh
+pty is labelled IBM-1047 while the client decoding it still wants ASCII, and
+tagging a pipe or terminal 819 makes the runtime pass the raw ASCII through
+undecoded, which garbles it.
+
+The conversion setting belongs to the open file description, and standard
+output and error are the shell's, so it is switched off again before exit
+(also from the fault handler). `QUERYCVT` cannot do that restore: it reports
+the setting in effect, which is "on" for a 1047-tagged pty, and re-applying
+it left the shell writing EBCDIC at the terminal after `whoson` exited --
+the next prompt, every later builtin, all undecodable until the terminal was
+reset. Help and error text go through the same `emit()`.
 
 [zopen]: https://zopen.community/Guides/CommonSolutions
 [zopen-guide]: https://zopen.community/Guides/Porting
