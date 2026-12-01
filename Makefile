@@ -76,8 +76,12 @@ format:
 tidy:
 	clang-tidy whoson.c -- $(CPPFLAGS) -std=c23
 
+# tests/tagging.sh arrives untagged from git, and sh reads a script as text,
+# so the file has to be tagged before the recipe can run it.
 check: whoson
 	_CEE_RUNOPTS="$(CEEOPTS)" ./whoson
+	chtag -tc819 tests/tagging.sh
+	sh tests/tagging.sh ./whoson
 
 clean:
 	rm -f whoson *.o whoson.json whoson.listing
