@@ -35,7 +35,7 @@ PREFIX    = $(HOME)/.local
 BINDIR    = $(PREFIX)/bin
 # The release workflow refuses a tag that does not match this, and the binary
 # reports it through --version.
-VERSION   = 1.15
+VERSION   = 1.16
 CCDIR     = /usr/lpp/IBM/cnw/v2r2/openxl/bin
 CC        = $(CCDIR)/ibm-clang
 CPPFLAGS  = -D_XOPEN_SOURCE=600 -D_POSIX_C_SOURCE=200809L -D_ALL_SOURCE \
