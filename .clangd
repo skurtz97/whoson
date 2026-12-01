@@ -25,6 +25,7 @@ Diagnostics:
     - implicit_function_declaration
     - implicit-function-declaration
     - typecheck_decl_incomplete_type
+    - array_incomplete_or_sizeless_type
     - field_incomplete_or_sizeless
     - no_member
     - fatal_too_many_errors
