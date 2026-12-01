@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14
 
 - The character-set rule for ASCII builds was wrong about pipes and inherited
   descriptors: zopen tags a file an ASCII program creates ISO8859-1 and leaves
