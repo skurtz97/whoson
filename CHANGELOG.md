@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.12
 
 - Running `whoson` no longer changes what the shell writes after it exits.
   It armed character conversion on its own stdout and stderr, which are the
