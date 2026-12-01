@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The character-set rule for ASCII builds was wrong about pipes and inherited
+  descriptors: zopen tags a file an ASCII program creates ISO8859-1 and leaves
+  a descriptor the program did not create alone. Tested against the zopen bash
+  port, which tags its own redirections and pipes `ISO8859-1` while `/bin/sh`
+  leaves them untagged. `make check` now runs `tests/tagging.sh`, which fails
+  if the output file is tagged IBM-1047 or the table does not survive a pipe.
+
 ## 1.13
 
 - Running `whoson` with its output to a pipe no longer leaves that pipe with
