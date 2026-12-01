@@ -35,9 +35,9 @@
  * Character conversion follows the zopen conventions: source and output are
  * ISO8859-1 (CCSID 819) and the descriptor's tag says what the destination
  * expects. A text file with no tag (or a non-EBCDIC tag) is tagged 819 and
- * receives ASCII; an EBCDIC file, terminal or pipe is written as IBM-1047 and
- * the C runtime converts the ASCII writes (fcntl F_CONTROL_CVT). Nothing is
- * decided from isatty(), and no byte is converted twice.
+ * receives ASCII; an EBCDIC file or pipe is written as IBM-1047. A terminal
+ * gets plain ASCII writes and the runtime converts them, which is why passing
+ * a plain ASCII byte to the pty arrives readable.
  *
  * Only a regular file is tagged here. An ssh pty is labelled IBM-1047 while
  * the client decoding it still wants ASCII, so tagging a terminal or a pipe
@@ -45,13 +45,12 @@
  * keep their tag and are converted, which is what arrives readable.
  *
  * Standard output and standard error are the calling shell's own open file
- * descriptions, so the conversion setting on them outlives whoson: every
- * prompt, echo and builtin the shell writes afterwards is converted by it.
- * Whatever QUERYCVT reports before emit() arms anything is therefore saved
- * and put back at exit, from the fault handler as well. Leaving SETCVTOFF
- * behind instead, as an earlier version did, made the shell write raw ASCII
- * at a terminal that decodes IBM-1047, and the session was garbage until it
- * was reset; leaving our own 819-to-1047 arming behind is just as wrong.
+ * descriptions, so anything done to their conversion setting outlives whoson:
+ * every prompt, echo and builtin the shell writes afterwards goes through it.
+ * A terminal is therefore never touched -- not armed, not switched off, not
+ * tagged -- which is what zopen programs do and what 1.12 through 1.14 had to
+ * work around: switching conversion off at exit made the shell write raw
+ * ASCII at a pty that decodes IBM-1047, and the session stayed garbage.
  */
 
 #include <ctype.h>
@@ -265,9 +264,6 @@ static sigjmp_buf fault_env;
 /** @brief Non-zero while a guarded read is in progress. */
 static volatile sig_atomic_t fault_armed;
 
-/** @brief Put the shell's conversion setting back, from a handler too. */
-static void restore_cvt(void);
-
 static void vmessage(bool usage, const char *fmt, va_list ap) PRINTFLIKE(2, 0);
 static void error_msg(const char *fmt, ...) PRINTFLIKE(1, 2);
 static void usage_error(const char *fmt, ...) PRINTFLIKE(1, 2);
@@ -277,7 +273,6 @@ static void usage_error(const char *fmt, ...) PRINTFLIKE(1, 2);
 static void on_fault(int sig) {
     if (fault_armed)
         siglongjmp(fault_env, 1);
-    restore_cvt();
     _exit(128 + sig);
 }
 
@@ -384,50 +379,6 @@ static int set_cvt(int fd, int cmd, int pccsid, int fccsid) {
     return fcntl(fd, F_CONTROL_CVT, &c);
 }
 
-/** @brief The inherited conversion setting of stdout and stderr, and whether
- * QUERYCVT filled it in. */
-static struct f_cnvrt saved_cvt[2];
-static bool cvt_known[2];
-
-/**
- * @brief Remember the conversion setting the shell gave stdout and stderr.
- *
- * This has to run before emit() arms anything, or QUERYCVT reports our own
- * setting instead of the shell's. Only fcntl() is used, which is
- * async-signal-safe, so the fault handler can restore the saved setting too.
- *
- * A pipe has no setting of its own to put back: QUERYCVT answers for the
- * asking program, not for the descriptor, and restoring that answer pins a
- * CCSID the next writer inherits. Pipes and sockets therefore keep the
- * conversion off, which is what any writer of ASCII expects, and only a
- * terminal's setting is saved.
- */
-static void save_cvt(void) {
-    struct f_cnvrt c;
-    int fd;
-
-    for (fd = STDOUT_FILENO; fd <= STDERR_FILENO; fd++) {
-        if (!isatty(fd))
-            continue;
-        c.cvtcmd = QUERYCVT;
-        c.pccsid = 0;
-        c.fccsid = 0;
-        if (fcntl(fd, F_CONTROL_CVT, &c) == 0) {
-            saved_cvt[fd - STDOUT_FILENO] = c;
-            cvt_known[fd - STDOUT_FILENO] = true;
-        }
-    }
-}
-
-/** @brief Put the shell's conversion setting back, from a handler too. */
-static void restore_cvt(void) {
-    int fd;
-
-    for (fd = STDOUT_FILENO; fd <= STDERR_FILENO; fd++)
-        if (cvt_known[fd - STDOUT_FILENO])
-            (void)fcntl(fd, F_CONTROL_CVT, &saved_cvt[fd - STDOUT_FILENO]);
-}
-
 /** @brief Whether a stat structure says the file is EBCDIC text. */
 static bool ebcdic_tag(const struct stat *st) {
     return st->st_tag.ft_txtflag &&
@@ -437,11 +388,12 @@ static bool ebcdic_tag(const struct stat *st) {
 /**
  * @brief Write buf in the character set fd expects.
  *
- * Files are the ASCII half of the zopen rule; terminals, pipes and
- * EBCDIC-tagged files are IBM-1047. Only a file's tag is changed (an untagged
- * file becomes ISO8859-1); a pipe or pty keeps its tag and just gets the
- * conversion, so the runtime's own output to the same descriptor is not
- * relabelled.
+ * Files are the ASCII half of the zopen rule; EBCDIC-tagged files and pipes
+ * are IBM-1047. Only a file's tag is changed (an untagged file becomes
+ * ISO8859-1); a pipe keeps its tag, so the runtime's own output to the same
+ * descriptor is not relabelled. A terminal is left alone and gets ASCII: its
+ * conversion setting is shared with the shell, and the runtime converts our
+ * writes for us.
  * @param fd   descriptor
  * @param buf  ASCII bytes; converted in place when the destination wants
  *             EBCDIC
@@ -450,8 +402,11 @@ static bool ebcdic_tag(const struct stat *st) {
 static void emit(int fd, char *buf, size_t len) {
     struct stat st;
     bool ascii = false;
-    int fccsid = 1047;
 
+    if (isatty(fd)) {
+        write_all(fd, buf, len);
+        return;
+    }
     if (fstat(fd, &st) == 0) {
         if (S_ISREG(st.st_mode)) {
             ascii = !ebcdic_tag(&st);
@@ -461,17 +416,11 @@ static void emit(int fd, char *buf, size_t len) {
             ascii = true;
         } else if (st.st_tag.ft_txtflag && st.st_tag.ft_ccsid != 0 &&
                    !ebcdic_tag(&st)) {
-            ascii = true; /* a pipe or pty that asked for ASCII */
-        } else if (ebcdic_tag(&st)) {
-            fccsid = (int)st.st_tag.ft_ccsid;
+            ascii = true; /* a pipe that asked for ASCII */
         }
     }
     if (ascii) {
         (void)set_cvt(fd, SETCVTOFF, 0, 0);
-        write_all(fd, buf, len);
-        return;
-    }
-    if (isatty(fd) && set_cvt(fd, SETCVTON, 819, fccsid) == 0) {
         write_all(fd, buf, len);
         return;
     }
@@ -1335,10 +1284,8 @@ int main(int argc, char **argv) {
     int nrows;
     int arg;
 
-    save_cvt();
     tag_untagged(STDOUT_FILENO);
     tag_untagged(STDERR_FILENO);
-    (void)atexit(restore_cvt);
     for (arg = 1; arg < argc; arg++) {
         if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
             emit_str(STDOUT_FILENO, usage_text);

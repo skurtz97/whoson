@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- A terminal is now left alone, which removes the last way `whoson` could
+  disturb the session it was started from. 1.12 through 1.14 armed IBM-1047
+  conversion on the shell's own pty and saved/restored the setting around it;
+  the arming turned out to be unnecessary, because an ASCII write at a pty is
+  converted by the runtime anyway. Measured on CBT: 1.14 and a build that never
+  touches conversion produce byte-identical tables in zash, bash and zsh, and
+  a plain ASCII `printf` at an ssh pty arrives readable in all of them.
+
 ## 1.14
 
 - The character-set rule for ASCII builds was wrong about pipes and inherited
