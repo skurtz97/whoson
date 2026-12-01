@@ -9,7 +9,7 @@
 # release tag appears.  It watches the git tags; ZOPEN_STABLE_URL stays the
 # release tarball so a build ships exactly the released archive.
 # bump: whoson-version /WHOSON_VERSION="(.*)"/ https://github.com/skurtz97/whoson.git|semver:*
-WHOSON_VERSION="1.1.0"
+WHOSON_VERSION="1.12"
 
 export ZOPEN_PROJECT_NAME="whoson"
 export ZOPEN_NAME="whoson"
