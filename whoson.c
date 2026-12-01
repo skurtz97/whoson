@@ -45,10 +45,13 @@
  * keep their tag and are converted, which is what arrives readable.
  *
  * Standard output and standard error are the calling shell's own open file
- * descriptions, so their conversion setting is turned off before exit. It
- * cannot be put back from QUERYCVT: that reports the setting in effect (on
- * for a 1047-tagged pty), and arming it left the shell writing EBCDIC at the
- * terminal after whoson exited.
+ * descriptions, so the conversion setting on them outlives whoson: every
+ * prompt, echo and builtin the shell writes afterwards is converted by it.
+ * Whatever QUERYCVT reports before emit() arms anything is therefore saved
+ * and put back at exit, from the fault handler as well. Leaving SETCVTOFF
+ * behind instead, as an earlier version did, made the shell write raw ASCII
+ * at a terminal that decodes IBM-1047, and the session was garbage until it
+ * was reset; leaving our own 819-to-1047 arming behind is just as wrong.
  */
 
 #include <ctype.h>
@@ -262,8 +265,8 @@ static sigjmp_buf fault_env;
 /** @brief Non-zero while a guarded read is in progress. */
 static volatile sig_atomic_t fault_armed;
 
-/** @brief Turn conversion off for the shell's descriptors, from a handler. */
-static void disarm_cvt(void);
+/** @brief Put the shell's conversion setting back, from a handler too. */
+static void restore_cvt(void);
 
 static void vmessage(bool usage, const char *fmt, va_list ap) PRINTFLIKE(2, 0);
 static void error_msg(const char *fmt, ...) PRINTFLIKE(1, 2);
@@ -274,7 +277,7 @@ static void usage_error(const char *fmt, ...) PRINTFLIKE(1, 2);
 static void on_fault(int sig) {
     if (fault_armed)
         siglongjmp(fault_env, 1);
-    disarm_cvt();
+    restore_cvt();
     _exit(128 + sig);
 }
 
@@ -381,18 +384,40 @@ static int set_cvt(int fd, int cmd, int pccsid, int fccsid) {
     return fcntl(fd, F_CONTROL_CVT, &c);
 }
 
+/** @brief The inherited conversion setting of stdout and stderr, and whether
+ * QUERYCVT filled it in. */
+static struct f_cnvrt saved_cvt[2];
+static bool cvt_known[2];
+
 /**
- * @brief Turn automatic conversion off for stdout and stderr.
+ * @brief Remember the conversion setting the shell gave stdout and stderr.
  *
- * The setting belongs to the open file description, which the calling shell
- * keeps after whoson exits, so leaving ours behind would change the shell's
- * own output. Turning it off, rather than re-applying what QUERYCVT reported,
- * is what makes the shell's writes come out as the ASCII it sends. Only
- * fcntl(), which is async-signal-safe, is used here.
+ * This has to run before emit() arms anything, or QUERYCVT reports our own
+ * setting instead of the shell's. Only fcntl() is used, which is
+ * async-signal-safe, so the fault handler can restore the saved setting too.
  */
-static void disarm_cvt(void) {
-    (void)set_cvt(STDOUT_FILENO, SETCVTOFF, 0, 0);
-    (void)set_cvt(STDERR_FILENO, SETCVTOFF, 0, 0);
+static void save_cvt(void) {
+    struct f_cnvrt c;
+    int fd;
+
+    for (fd = STDOUT_FILENO; fd <= STDERR_FILENO; fd++) {
+        c.cvtcmd = QUERYCVT;
+        c.pccsid = 0;
+        c.fccsid = 0;
+        if (fcntl(fd, F_CONTROL_CVT, &c) == 0) {
+            saved_cvt[fd - STDOUT_FILENO] = c;
+            cvt_known[fd - STDOUT_FILENO] = true;
+        }
+    }
+}
+
+/** @brief Put the shell's conversion setting back, from a handler too. */
+static void restore_cvt(void) {
+    int fd;
+
+    for (fd = STDOUT_FILENO; fd <= STDERR_FILENO; fd++)
+        if (cvt_known[fd - STDOUT_FILENO])
+            (void)fcntl(fd, F_CONTROL_CVT, &saved_cvt[fd - STDOUT_FILENO]);
 }
 
 /** @brief Whether a stat structure says the file is EBCDIC text. */
@@ -1301,9 +1326,10 @@ int main(int argc, char **argv) {
     int nrows;
     int arg;
 
+    save_cvt();
     tag_untagged(STDOUT_FILENO);
     tag_untagged(STDERR_FILENO);
-    (void)atexit(disarm_cvt);
+    (void)atexit(restore_cvt);
     for (arg = 1; arg < argc; arg++) {
         if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
             emit_str(STDOUT_FILENO, usage_text);

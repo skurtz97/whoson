@@ -3,14 +3,15 @@
 ## Unreleased
 
 - Running `whoson` no longer changes what the shell writes after it exits.
-  It switched character conversion on for its own stdout and stderr, which
-  are the shell's open file descriptions, and put back what `QUERYCVT`
-  reported, which is "on" for a 1047-tagged ssh pty: the shell then wrote
-  every later prompt, echo and builtin as EBCDIC at an ASCII terminal, and
-  the session stayed unreadable until the terminal was reset. The setting is
-  now switched off before exit. Untagged descriptors are only tagged when
-  they are regular files, so the table stays readable through `head`, `grep`
-  or `od` as well as at the terminal.
+  It armed character conversion on its own stdout and stderr, which are the
+  shell's open file descriptions, and switched conversion off again before
+  exiting: the shell then wrote raw ASCII at a terminal that decodes
+  IBM-1047, so every later prompt, echo and builtin was garbage until the
+  terminal was reset. The setting in effect at startup is now saved with
+  `QUERYCVT`, before `emit()` arms anything, and put back at exit and from
+  the fault handler. Untagged descriptors are only tagged when they are
+  regular files, so the table stays readable through `head`, `grep` or `od`
+  as well as at the terminal.
 - The CPU column prints a compact duration (`2.34s`, `12m31s`, `1h02m`,
   `3d04h`) instead of `hours:minutes:seconds`, so a long session no longer
   reads `1947:50:11`.
