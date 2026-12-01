@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16
+
+- No change to `whoson` itself: 1.16 is the release whose notes are generated
+  from the pull requests merged since the previous one, so the GitHub release
+  page lists the changes instead of repeating the section below. The archive,
+  the `VERSION` check on the tag, and the hand-written history here are
+  unchanged.
+
 ## 1.15
 
 - A terminal is now left alone, which removes the last way `whoson` could

@@ -2,7 +2,9 @@ name: release
 
 # Pushing v1.2.3 creates the release and attaches the source archive.  There is
 # no binary: whoson only builds on z/OS,
-# which no hosted runner provides.
+# which no hosted runner provides.  The release notes are generated from the
+# pull requests merged since the previous release, so every pull request title
+# should say what its change does.
 on:
   push:
     tags: ['v[0-9]*']
@@ -35,23 +37,13 @@ jobs:
               -o "whoson-$VERSION.tar.gz" "$GITHUB_SHA"
           sha256sum "whoson-$VERSION.tar.gz" > "whoson-$VERSION.tar.gz.sha256"
 
-      - name: notes from the changelog
-        run: |
-          awk -v v="$VERSION" \
-              'BEGIN { p = 0 }
-               $0 ~ "^## " v "$" { p = 1; next }
-               p && /^## / { exit }
-               p' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then
-              echo "CHANGELOG.md has no '## $VERSION' section" >&2
-              exit 1
-          fi
-
       - name: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The notes are the merged pull requests since the previous release;
+          # CHANGELOG.md keeps the hand-written account of each version.
           gh release create "$GITHUB_REF_NAME" \
               --title "whoson $VERSION" \
-              --notes-file notes.md \
+              --generate-notes \
               "whoson-$VERSION.tar.gz" "whoson-$VERSION.tar.gz.sha256"
