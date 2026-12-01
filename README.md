@@ -10,7 +10,7 @@ with the address space, the job name, the logon procedure and its CPU time.
 ```text
 $ whoson
 USER     TYPE   ASID JOBNAME  LOGONPROC  PID      CPU
-CBT002   TSO/E  0046 CBT002   CBT002     -        12m31s
+SKURTZ   TSO/E  0046 SKURTZ   SEANPROC   -        12m31s
 SKURTZ   z/OSMF 003D SKURTZ   IZUFPROC   -        3m41s
 SKURTZ   SSH    004C SKURTZ   -          33555303 2.00s
 ```
