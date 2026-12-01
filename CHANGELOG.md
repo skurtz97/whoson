@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15
 
 - A terminal is now left alone, which removes the last way `whoson` could
   disturb the session it was started from. 1.12 through 1.14 armed IBM-1047
