@@ -54,7 +54,7 @@ units.
 
 ```sh
 whoson            # the table
-whoson --version  # whoson 1.12
+whoson --version  # whoson 1.13
 whoson --help
 ```
 

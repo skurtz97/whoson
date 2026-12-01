@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.13
+
+- Running `whoson` with its output to a pipe no longer leaves that pipe with
+  a character conversion set. 1.12 saved `QUERYCVT`'s answer for stdout and
+  stderr and put it back at exit, but on a pipe that answer describes the
+  asking program rather than the descriptor, so the restore pinned a CCSID
+  on the open file description and the next program writing to the same pipe
+  had its output converted the wrong way: `sh -c 'whoson; md5sum x'` printed
+  the table and then a garbled line. Only a terminal's setting is saved now,
+  where the query does report the real state, and EBCDIC-tagged output that
+  is not going to a terminal is converted in place instead of arming the
+  descriptor.
+
 ## 1.12
 
 - Running `whoson` no longer changes what the shell writes after it exits.
