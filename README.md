@@ -107,11 +107,11 @@ extra dependencies are needed. `zopen build -b DEV` builds `main`.
 ```sh
 make            # builds ./whoson with ibm-clang, ASCII character mode
 make check      # runs it under the CEE heap checker and storage report
-make list       # builds, and writes a compiler listing to whoson.listing
+make listing    # builds, and writes a compiler listing to whoson.listing
 make install    # copies it to ~/.local/bin, creating it if needed
 ```
 
-`make list` turns on Open XL 2.2's listing (`-mzos-listing=json`) and renders
+`make listing` turns on Open XL 2.2's listing (`-mzos-listing=json`) and renders
 it with `ibm-clang-listing-formatter`: the pseudo assembly with offsets,
 grouped by function, which is readable without a debugger.
 
