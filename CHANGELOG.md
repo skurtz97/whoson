@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17
+
+- The target that writes the compiler listing is now `make listing`; `make list`
+  still works and calls it. The formatter is given `-o whoson.listing` instead
+  of having its standard output redirected into the file.
+- Nothing else to rebuild: the rest of the changes since 1.16 are repository
+  housekeeping. `C-PROGRAMMING-STANDARDS.md` is now `STANDARDS.md`, the text is
+  7-bit ASCII throughout, and CI mirrors `main` and the tags to
+  git.abendless.com.
+
 ## 1.16
 
 - No change to `whoson` itself: 1.16 is the release whose notes are generated
