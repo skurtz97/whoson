@@ -46,7 +46,7 @@ CFLAGS    = -std=c23 -O3 -m64 -mzos-target=zosv2r5 -fzos-le-char-mode=ascii \
 	    -Wstrict-prototypes -Wmissing-prototypes
 CEEOPTS   = HEAPCHK(ON,1,32),RPTSTG(ON),FILETAG(AUTOCVT,AUTOTAG),POSIX(ON)
 
-.PHONY: all install check list format tidy clean
+.PHONY: all install check listing list format tidy clean
 
 all: whoson
 
@@ -57,9 +57,11 @@ whoson: whoson.c
 # with it renders as pseudo assembly with offsets, grouped by function.  The
 # binary and the listing come out of the same compile, so they cannot
 # disagree; whoson.json is the intermediate the formatter reads.
-list:
+listing:
 	$(CC) $(CPPFLAGS) $(CFLAGS) -mzos-listing=json -mzos-listing-file-name=whoson.json -o whoson whoson.c
-	"$$(dirname "$$(command -v $(CC))")/ibm-clang-listing-formatter" whoson.json > whoson.listing
+	"$$(dirname "$$(command -v $(CC))")/ibm-clang-listing-formatter" -o whoson.listing whoson.json
+
+list: listing
 
 # CEE's heap checker catches overruns; RPTSTG prints the storage report at
 # exit, which is how leaks show up without a debugger.
