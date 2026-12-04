@@ -58,6 +58,14 @@ whoson --version  # whoson 1.16
 whoson --help
 ```
 
+`WHOSON_DEBUG=1 whoson` writes one line per TSO/E address space to standard
+error with the fields that decide the type: the CSCB activity byte and its
+terminal bit, whether a started-task unit name is set, the `ASCBCS2`
+session-manager and ISPF bits, `ASCBFLG3`, and the `ASCBTSB` address. The
+table on standard output is unchanged. It is how the split between `TSO/E`
+and `z/OSMF` was measured: a z/OSMF session and a terminal logon differ in
+neither byte, only in the logon procedure.
+
 ## Requirements
 
 - z/OS 2.5 or later (the oldest target Open XL 2.2 accepts).
