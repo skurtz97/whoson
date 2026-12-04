@@ -131,6 +131,14 @@ static constexpr uint32_t assb_acronym = 0xC1E2E2C2U;
 /** @brief CSCB CHTRKID value that marks a TSO/E session. */
 enum { CSCB_TRKID_TSO = 0x01 };
 
+/** @brief ASCBCS2, the "associated with" flags, and ASCBFLG3. */
+static constexpr uint32_t ascb_cs2_off = 0x121U;
+static constexpr uint32_t ascb_flg3_off = 0x35U;
+/** @brief ASCBCS2: session manager, ISPF. */
+enum { ASCB_CS2_SMGR = 0x40, ASCB_CS2_ISPF = 0x20 };
+/** @brief CSCB CHACT: bit CHTERM says this job has a terminal. */
+enum { CSCB_CHACT_TERM = 0x40 };
+
 /* Packed so the compiler adds no padding of its own: every offset is the sum
  * of the field widths, and the static asserts pin the fields the walk reads.
  * The overlays describe layout only; every read goes through the accessors,
@@ -160,7 +168,8 @@ typedef struct __attribute__((packed)) cscb {
     uint32_t chptr;                     /**< X'00' chain pointer */
     unsigned char chvcd;                /**< X'04' VCD */
     unsigned char chsze;                /**< X'05' block size */
-    unsigned char chresv0[0x08 - 0x06]; /**< X'06' unused here */
+    unsigned char chresv0;              /**< X'06' unused here */
+    unsigned char chact;                /**< X'07' activity flags */
     char chkey[8];                      /**< X'08' userid */
     char chcls[8];                      /**< X'10' logon procedure name */
     uint32_t chunit;                    /**< X'18' unit */
@@ -192,6 +201,7 @@ static_assert(offsetof(ascb, ascbjbni) == 0xAC, "ASCBJBNI");
 static_assert(offsetof(ascb, ascbjbns) == 0xB0, "ASCBJBNS");
 static_assert(offsetof(ascb, ascbsrbt) == 0xC8, "ASCBSRBT");
 static_assert(offsetof(ascb, ascbassb) == 0x150, "ASCBASSB");
+static_assert(offsetof(cscb, chact) == 0x07, "CHACT");
 static_assert(offsetof(cscb, chkey) == 0x08, "CHKEY");
 static_assert(offsetof(cscb, chcls) == 0x10, "CHCLS");
 static_assert(offsetof(cscb, chtrkid) == 0x1C, "CHTRKID");
@@ -206,7 +216,15 @@ typedef struct space {
     char job[job_len];   /**< job name, or the procedure name */
     char user[name_len]; /**< CHKEY userid, else the job name */
     char logon[job_len]; /**< CHCLS procedure, else empty */
+    uint8_t chact;       /**< CSCB CHACT, for WHOSON_DEBUG */
+    uint8_t cs2;         /**< ASCBCS2, for WHOSON_DEBUG */
+    uint8_t flg3;        /**< ASCBFLG3, for WHOSON_DEBUG */
+    bool unit;           /**< CSCB CHUNIT is set, for WHOSON_DEBUG */
+    uint32_t tsb;        /**< TSB address, for WHOSON_DEBUG */
 } space;
+
+/** @brief WHOSON_DEBUG: also print what the docs leave open per TSO/E space. */
+static bool debug_on;
 
 /** @brief One line of the table, before it is sorted and formatted: a TSO/E
  * row comes from a space, an SSH row from a process. */
@@ -524,6 +542,7 @@ static int scan_one(unsigned idx, uint32_t entry, uint32_t entries,
     uint32_t ascb_addr = entry & 0x7FFFFFFFu;
     uint16_t asid;
     uint32_t cscb_addr;
+    uint32_t tsb_addr;
     uint64_t tod;
     bool tso;
     char key[name_len] = {0};
@@ -542,7 +561,11 @@ static int scan_one(unsigned idx, uint32_t entry, uint32_t entries,
     tod = read_u64(ascb_addr + (uint32_t)offsetof(ascb, ascbejst)) +
           read_u64(ascb_addr + (uint32_t)offsetof(ascb, ascbsrbt));
     cscb_addr = read_u32(ascb_addr + (uint32_t)offsetof(ascb, ascbcscb));
-    tso = read_u32(ascb_addr + (uint32_t)offsetof(ascb, ascbtsb)) != 0;
+    tsb_addr = read_u32(ascb_addr + (uint32_t)offsetof(ascb, ascbtsb));
+    tso = tsb_addr != 0;
+    tmp.tsb = tsb_addr;
+    tmp.cs2 = read_u8(ascb_addr + ascb_cs2_off);
+    tmp.flg3 = read_u8(ascb_addr + ascb_flg3_off);
     {
         uint32_t assb_addr =
             read_u32(ascb_addr + (uint32_t)offsetof(ascb, ascbassb));
@@ -564,6 +587,8 @@ static int scan_one(unsigned idx, uint32_t entry, uint32_t entries,
         if (read_u8(cscb_addr + (uint32_t)offsetof(cscb, chtrkid)) ==
             CSCB_TRKID_TSO)
             tso = true;
+        tmp.chact = read_u8(cscb_addr + (uint32_t)offsetof(cscb, chact));
+        tmp.unit = read_u32(cscb_addr + (uint32_t)offsetof(cscb, chunit)) != 0;
     }
     read_name(read_u32(ascb_addr + (uint32_t)offsetof(ascb, ascbjbni)), tmp.job,
               sizeof(tmp.job));
@@ -1268,6 +1293,47 @@ static int collect(row *rows, size_t maxrows, const space *snap, unsigned maxu,
     return (int)n;
 }
 
+/**
+ * @brief Print what the manuals leave open, one line per TSO/E space.
+ *
+ * Whether a session started by CEA/z/OSMF carries a terminal job bit, a
+ * started-task unit, or a TSB that marks "no terminal" cannot be read out of
+ * the documentation, so the only way to tell is to look at one of each and
+ * diff. Absolute addresses are irrelevant here; the offsets are not.
+ *
+ * The TSB itself is not readable: ASCBTSB points into the user's private
+ * area, which maps into our address space, not theirs, so only the address
+ * is reported here.
+ * @param snap  the address spaces, as ascb_scan() filled them
+ * @param maxu  ASVTMXU, the highest ASID in use
+ */
+static void debug_dump(const space *snap, unsigned maxu) {
+    unsigned i;
+
+    for (i = 0; i < maxu; i++) {
+        const space *s = &snap[i];
+        char line[256];
+        int len;
+
+        if (!s->tso)
+            continue;
+        len = snprintf(
+            line, sizeof(line),
+            "whoson: ASID %04X user=%-8s logon=%-8s job=%-8s "
+            "chact=%02X chterm=%d chunit=%d cs2=%02X smgr=%d "
+            "ispf=%d flg3=%02X tsb=%08X",
+            i + 1, s->user, s->logon[0] != '\0' ? s->logon : "-", s->job,
+            s->chact, (s->chact & CSCB_CHACT_TERM) != 0 ? 1 : 0,
+            s->unit ? 1 : 0, s->cs2, (s->cs2 & ASCB_CS2_SMGR) != 0 ? 1 : 0,
+            (s->cs2 & ASCB_CS2_ISPF) != 0 ? 1 : 0, s->flg3, s->tsb);
+        if ((size_t)len + 1 < sizeof(line)) {
+            line[len++] = '\n';
+            line[len] = '\0';
+        }
+        emit(STDERR_FILENO, line, (size_t)len);
+    }
+}
+
 /** @brief Walk common storage and the process table, and print the sessions.
  * @return 0 on success, 1 on a read, memory or output failure
  */
@@ -1286,6 +1352,7 @@ int main(int argc, char **argv) {
 
     tag_untagged(STDOUT_FILENO);
     tag_untagged(STDERR_FILENO);
+    debug_on = getenv("WHOSON_DEBUG") != nullptr;
     for (arg = 1; arg < argc; arg++) {
         if (strcmp(argv[arg], "-h") == 0 || strcmp(argv[arg], "--help") == 0) {
             emit_str(STDOUT_FILENO, usage_text);
@@ -1313,6 +1380,8 @@ int main(int argc, char **argv) {
     }
     ascb_scan(entries, maxu, snap, &found);
     unguard();
+    if (debug_on)
+        debug_dump(snap, maxu);
     if (found == 0) {
         free(snap);
         error_msg("whoson: no address spaces found\n");

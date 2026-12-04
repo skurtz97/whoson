@@ -85,5 +85,8 @@ check: whoson
 	chtag -tc819 tests/tagging.sh
 	sh tests/tagging.sh ./whoson
 
+# Deleted by name pattern, not by an enumerated list: the bare product, any
+# variant beside it, ad-hoc objects, a log a run was redirected into, and the
+# listing intermediates. whoson.c is the one whoson* name that must survive.
 clean:
-	rm -f whoson *.o whoson.json whoson.listing
+	rm -f whoson whoson-* *.o *.txt *.json *.listing
