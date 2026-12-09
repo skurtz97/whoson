@@ -1,5 +1,98 @@
 # Changelog
 
+## 1.18
+
+Fixes, each found by the new test suite and each with a test that fails on
+1.17 (named in brackets):
+
+- `$(whoson --version)`, and `$(whoson)` in general, returned garbage under
+  z/OS `/bin/sh`. Its command substitution collects the output in an unlinked
+  temporary file and reads it back as EBCDIC; whoson tagged that file
+  ISO8859-1 and wrote ASCII into it. A file with no name is now treated like
+  a pipe. [`options: $(whoson --version) is ...`,
+  `unit: output_unlinked_file`]
+- `ps` was started through `popen()`, that is `/bin/sh -c`, and z/OS sh runs
+  the file `$ENV` names even when it is not interactive: setting `ENV` ran
+  code inside whoson. `ps` is now started with `spawn()`, by absolute path,
+  with no shell, standard input closed and no other descriptor inherited.
+  [`security: PATH, ENV and IFS do not change what runs`]
+- An ignored `SIGCHLD` inherited from the caller made every run fail with
+  `whoson: ps failed`, because `waitpid()` could not collect `ps`. whoson now
+  sets the default. [`security: an inherited ignored SIGCHLD does not break
+  it`, `unit: sigchld_ignored`]
+- Piped into an IBM tool under `_TAG_REDIR_OUT=txt`, which zopen sets,
+  the table came out garbled about a third of the time. The shell marks such
+  a pipe as text without a CCSID; at whoson's first write the runtime tagged
+  it 819 (an ASCII program's CCSID) over the EBCDIC bytes, and a reader that
+  had not tagged the pipe itself yet converted them again. whoson now tags
+  that pipe IBM-1047 before writing. [`character: a pipe under
+  _TAG_REDIR_OUT=txt, read late (grep)` and `(awk)`]
+- Output into an untagged file whoson may not tag (another user's) was ASCII
+  in a file every z/OS reader takes for EBCDIC. It is now EBCDIC there.
+  [`security: unprivileged user, same header`]
+- The reads of the ASVT entries themselves were outside the fault guard: an
+  entry that could not be read ended the program instead of skipping one
+  address space. [`unit: asvt_entries_unreadable`]
+- The process-table buffer was reused without being cleared, so a process
+  for which `w_getpsent()` returned no path took the previous process's name,
+  and could pass for `sshd`. [`unit: stale_path_not_sshd`]
+- `ps` output is parsed strictly (`strtol`/`strtoul`, ranges checked, nothing
+  after the ASID), not with `sscanf`, whose behaviour on an out-of-range
+  number is undefined; a parse error quotes at most 80 bytes of the line, and
+  the map is freed on the out-of-memory path. [`unit: ps_line_hostile`,
+  `unit: ps_hostile_line`]
+- `WHOSON_DEBUG` could write past its line buffer had a line ever been longer
+  than 256 bytes (`snprintf` returns the length it wanted). A control block
+  pointer that is not aligned is read a byte at a time instead of with a
+  misaligned load. [`unit: table_debug`, `unit: misaligned_reads`,
+  `unit: wild_pointers`]
+- Character tests use their own ASCII classes instead of `<ctype.h>`, whose
+  z/OS macros follow the locale and read a table at a fixed address.
+
+Testing:
+
+- `make check` is a test suite on z/OS (`tests/run.sh`, 106 tests at this
+  release): the unit tests (`tests/unit.c`, which compiles `whoson.c` with
+  stand-ins for common storage, the process table and `ps`, so every error
+  path runs), the real table on the system, security (hostile arguments and
+  environment, closed descriptors, no free descriptor, an unprivileged user
+  through RACF), character sets, and static analysis. Everything runs under
+  Language Environment's heap checker, and a leak in whoson's own code or
+  heap damage fails (`tests/heapchk.sh`, which `tests/leakprobe.c` proves can
+  see both). The old check asked for `HEAPCHK(ON,1,32)`, whose call depth of
+  0 never produces the leak report.
+- The documented `zopen build -b DEV` built the stable tarball: `-b` is
+  zopen-build's build type. The DEV line is `zopen build --build DEV`.
+- `make analyze` runs clang-tidy, cppcheck and the compiler's static
+  analyzer on z/OS, warnings as errors. clang-tidy works there now: two
+  `-D`s map z/OS's `va_list` builtins.
+- The suite runs through the zopen port: `ci/cbt.sh` copies a commit (or,
+  after a release, nothing but `buildenv`, which fetches the published
+  archive) to a z/OS system over ssh, runs `zopen build` there and brings the
+  check log back; `ci/report.sh` counts it. `buildenv` reads the same summary
+  line, and now pulls in clang-tidy and cppcheck for the check step so the
+  analysis tests run rather than skip. Each release publishes its counts:
+  1.18 ran 106 tests, 106 passed, 0 skipped, 0 failed (z/OS 2.5, through
+  `zopen build`). The README keeps the table.
+- Releases are cut by hand (`ci/release.sh`) after the suite has passed on
+  z/OS; `.github/workflows/release.yml` is gone. GitHub's hosted CI keeps the
+  checks that need no z/OS: clang-format, shellcheck, the report parser, the
+  Makefile and `buildenv`.
+
+Also:
+
+- whoson is now MIT-licensed only; it was MIT, Apache-2.0 or BSD-2-Clause,
+  at your option.
+- `zopen build` judges the build by both checks `make check` runs. It used to
+  count the program's own run only, so a failing `tests/tagging.sh` still
+  read as a passing build: zopen does not test the check step's exit status,
+  and the script's `tagging: ok` reaches the log in EBCDIC, where the old
+  check could not have read it anyway.
+- The files zopencommunity's pipeline uses are in place (`cicd-*.groovy`,
+  `CODEOWNERS`, and the `build_and_test`, `bump` and `codeql-workflow`
+  workflows, which run only once the repository belongs to zopencommunity),
+  and `.gitignore` covers what `zopen build` leaves in the tree.
+
 ## 1.17
 
 - The target that writes the compiler listing is now `make listing`; `make list`

@@ -2,7 +2,8 @@
 
 [![ci](https://github.com/skurtz97/whoson/actions/workflows/ci.yml/badge.svg)](https://github.com/skurtz97/whoson/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/skurtz97/whoson?sort=semver)](https://github.com/skurtz97/whoson/releases)
-[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0%20OR%20BSD--2--Clause-blue)](LICENSE)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![z/OS tests](https://img.shields.io/badge/z%2FOS%20tests-106%2F106%20passing-brightgreen)](#test-results)
 
 Who is logged on to this z/OS system: the interactive sessions, one row each,
 with the address space, the job name, the logon procedure and its CPU time.
@@ -50,11 +51,12 @@ TCB time (`ASCBEJST`) plus SRB time (`ASCBSRBT`) plus additional preemptable
 SRB time (`ASSBASST`) as a compact duration (`2.34s`, `12m31s`, `1h02m`,
 `3d04h`). All three are TOD-clock
 accumulators, so the low 12 bits are the fraction, not 1024-microsecond
-units.
+units. The sum is the one SDSF shows as `CPU-Time`, which it takes from
+RMF (z/OS SDSF User's Guide), so the two can be compared directly.
 
 ```sh
 whoson            # the table
-whoson --version  # whoson 1.16
+whoson --version  # whoson 1.18
 whoson --help
 ```
 
@@ -108,13 +110,18 @@ zopen build
 release tarball (or the git tree on the DEV line), builds with the zopen
 clang, runs `make check`, and installs `whoson` under `$ZOPEN_INSTALL_DIR`,
 so it appears on `PATH` through the zopen configuration. No flags or
-extra dependencies are needed. `zopen build -b DEV` builds `main`.
+extra dependencies are needed. `zopen build --build DEV` builds `main`. The
+files zopencommunity's pipeline uses (`cicd-*.groovy`, `CODEOWNERS`, and
+the `build_and_test`, `bump` and `codeql-workflow` workflows) are in
+place. The workflows run only once the repository belongs to
+zopencommunity; `ci.yml` is the CI here.
 
 ## Build and run
 
 ```sh
 make            # builds ./whoson with ibm-clang, ASCII character mode
-make check      # runs it under the CEE heap checker and storage report
+make check      # the test suite, on z/OS (see Testing)
+make analyze    # clang-tidy, cppcheck and the compiler's static analyzer
 make listing    # builds, and writes a compiler listing to whoson.listing
 make install    # copies it to ~/.local/bin, creating it if needed
 ```
@@ -153,6 +160,48 @@ reset. Help and error text go through the same `emit()`.
 [zopen]: https://zopen.community/Guides/CommonSolutions
 [zopen-guide]: https://zopen.community/Guides/Porting
 
+## Testing
+
+`make check` runs the suite in `tests/run.sh` on z/OS and prints one line per
+test, `ok - GROUP: name`, `not ok - GROUP: name` with the reason, or
+`ok - GROUP: name # SKIP why`, then a summary:
+
+```text
+whoson tests: 106 passed, 0 skipped, 0 failed
+```
+
+| group | what it checks |
+|---|---|
+| `unit` | `tests/unit.c` compiles `whoson.c` with stand-ins for common storage (an ASVT, ASCBs, CSCBs and ASSBs laid out big-endian with EBCDIC names), the process table and `ps`, and runs every path: freed and reused blocks, reads that fault, wild and misaligned pointers, hostile `ps` output, failures of every service, all options and output destinations |
+| `memory` | the unit tests and every mode of whoson run under Language Environment's heap checker (`HEAPCHK(ON,1,0,10,0)`); a block whoson's own code leaves allocated, or heap damage, fails. `tests/leakprobe.c` leaks and overruns on purpose to show the check sees both |
+| `table` | the real table on this system: shape, columns, order, this suite's own SSH session and its ASID, 20 runs in a row |
+| `options` | `--help`, `--version` (through `$( )` too), bad arguments, `WHOSON_DEBUG`, `WHOSON_ZOSMF_PROCS` |
+| `security` | format strings and 128 KB arguments, `PATH`/`ENV`/`IFS` hijacking, an empty environment, closed descriptors, no free descriptor, an ignored `SIGCHLD`, no set-ID/APF/program-control bits, and an unprivileged user (RACF): same TSO/E sessions, no other user's SSH sessions |
+| `character` | files are written ISO8859-1; pipes and `$( )` work, including under zopen's `_TAG_REDIR_OUT=txt` |
+| `hygiene` | the suite leaves no CEEDUMP in the source tree |
+| `analysis` | `make tidy`, `make cppcheck`, `make scan-build`, warnings as errors; a missing tool is a skip |
+
+The unprivileged-user tests need a user to `su -s` to (`ZASHTST`); without
+one they are skipped, and say so. Scratch space is `build/test`, kept when a
+test fails.
+
+The suite is run on z/OS through the zopen port, the way whoson is packaged:
+`sh ci/cbt.sh dev HOST` copies the commit to a z/OS system over ssh, runs
+`zopen build --build DEV` there with `buildenv` (which runs `make check`), and
+brings the check log back; `ci/report.sh` turns it into counts and a JUnit
+file. `sh ci/cbt.sh stable HOST` does the same for a published release
+archive. A release is cut only from a commit whose suite passed, and its
+notes publish the counts, with the log attached.
+
+### Test results
+
+Each release is tested on z/OS through its zopen port before it is
+published; the release page has the full log.
+
+| release | z/OS | how | tests run | passed | skipped | failed |
+|---|---|---|---:|---:|---:|---:|
+| 1.18 | 2.5 (CBT) | `zopen build`, `buildenv` | 106 | 106 | 0 | 0 |
+
 ## How the data is produced
 
 No display command and no subsystem interface is involved:
@@ -173,9 +222,11 @@ No display command and no subsystem interface is involved:
   preemptable SRB time to the CPU column.
 - `w_getpsent()` supplies the process tree, its parent and the executable
   path; a process whose parent is `sshd` and which is not `sshd` itself is an
-  SSH session. `ps -A -o pid,xasid` supplies the address space id (the
+  SSH session. `/bin/ps -A -o pid,xasid` supplies the address space id (the
   `W_PSPROC` interface has no ASID field), and the join to the ASCB is by
-  ASID because sshd's per-connection job names repeat.
+  ASID because sshd's per-connection job names repeat. `ps` is started with
+  `spawn()`, not through a shell, so `PATH`, `IFS` and `ENV` have no say in
+  what runs.
 
 ## Limits
 
@@ -204,4 +255,4 @@ in each release is in `CHANGELOG.md`.
 
 ## License
 
-MIT OR Apache-2.0 OR BSD-2-Clause, at your option. See `LICENSE`.
+MIT. See `LICENSE`.

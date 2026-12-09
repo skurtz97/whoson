@@ -2,7 +2,7 @@
  * @file whoson.c
  * @brief Who is logged on to this z/OS system, and how: TSO/E, z/OSMF, SSH.
  *
- * SPDX-License-Identifier: MIT OR Apache-2.0 OR BSD-2-Clause
+ * SPDX-License-Identifier: MIT
  * SPDX-FileCopyrightText: 2026 Sean Kurtz
  *
  * @details Sessions come from the address space control blocks, not from a
@@ -53,13 +53,13 @@
  * ASCII at a pty that decodes IBM-1047, and the session stayed garbage.
  */
 
-#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <pwd.h>
 #include <setjmp.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -80,6 +80,25 @@
     __attribute__((format(printf, fmt_index, va_index)))
 #else
 #define PRINTFLIKE(fmt_index, va_index)
+#endif
+
+/* Test seams. tests/unit.c compiles this file with stand-ins for the three
+ * things only a running z/OS system has: common storage, the process table
+ * and ps. A normal build takes the definitions below and is unchanged by
+ * them; nothing else in the file knows a test exists. */
+#ifndef CB_PTR
+/** @brief Where len bytes of common storage at addr are: at addr itself,
+ * because common storage is mapped into every address space. */
+#define CB_PTR(addr, len) ((uintptr_t)(addr))
+#endif
+#ifndef PS_GETPSENT
+/** @brief The process-table service, w_getpsent(). */
+#define PS_GETPSENT w_getpsent
+#endif
+#ifndef PS_ARGV
+/** @brief The program that supplies the pid-to-ASID map, and its arguments:
+ * argv[0] is the path it is started from. */
+#define PS_ARGV ps_argv
 #endif
 
 /* Buffer and column widths. */
@@ -270,6 +289,9 @@ static const char usage_text[] =
     "WHOSON_ZOSMF_PROCS to a comma-separated list to match other names\n"
     "(default: IZUFPROC).\n";
 
+/* emit_str() copies into a msg_len buffer and would cut the help short. */
+static_assert(sizeof(usage_text) <= msg_len, "usage_text outgrew msg_len");
+
 /* Set by the Makefile from its VERSION, so the binary and the tag agree. */
 /** @brief Version string, or "unknown" when the Makefile did not set one. */
 #ifndef WHOSON_VERSION
@@ -319,25 +341,62 @@ static void unguard(void) {
 /* The accessors below read a live control block. volatile is load-bearing:
  * the compiler may not fold two reads of a block the system is changing, and
  * it may not assume the value it read once still holds. The pointer cast is
- * the MVS control-block interface: the address came out of another block. */
+ * the MVS control-block interface: the address came out of another block.
+ *
+ * A field of a real block is on its natural boundary and is read with one
+ * load, so a counter the system is updating cannot be seen half old and half
+ * new. An address that is not aligned did not come from a valid block (a
+ * stale or reused pointer); it is read a byte at a time instead, because a
+ * misaligned wide load is undefined in C, and the row is then rejected by
+ * the eye-catcher and ASID checks. */
 /** @brief Read one byte of common storage at addr. */
 static uint8_t read_u8(uint32_t addr) {
-    return *(const volatile uint8_t *)(uintptr_t)addr;
+    // NOLINTNEXTLINE(clang-analyzer-core.FixedAddressDereference): the point.
+    return *(const volatile uint8_t *)CB_PTR(addr, 1);
 }
 
 /** @brief Read a big-endian 16-bit field of common storage at addr. */
 static uint16_t read_u16(uint32_t addr) {
-    return *(const volatile uint16_t *)(uintptr_t)addr;
+    if (addr % 2u != 0)
+        return (uint16_t)((unsigned)read_u8(addr) << 8 | read_u8(addr + 1u));
+    // NOLINTNEXTLINE(clang-analyzer-core.FixedAddressDereference): the point.
+    return *(const volatile uint16_t *)CB_PTR(addr, 2);
 }
 
 /** @brief Read a big-endian 32-bit field of common storage at addr. */
 static uint32_t read_u32(uint32_t addr) {
-    return *(const volatile uint32_t *)(uintptr_t)addr;
+    if (addr % 4u != 0)
+        return (uint32_t)read_u16(addr) << 16 | read_u16(addr + 2u);
+    // NOLINTNEXTLINE(clang-analyzer-core.FixedAddressDereference): the point.
+    return *(const volatile uint32_t *)CB_PTR(addr, 4);
 }
 
 /** @brief Read a big-endian 64-bit field of common storage at addr. */
 static uint64_t read_u64(uint32_t addr) {
-    return *(const volatile uint64_t *)(uintptr_t)addr;
+    if (addr % 8u != 0)
+        return (uint64_t)read_u32(addr) << 32 | read_u32(addr + 4u);
+    // NOLINTNEXTLINE(clang-analyzer-core.FixedAddressDereference): the point.
+    return *(const volatile uint64_t *)CB_PTR(addr, 8);
+}
+
+/* Character classes for the text whoson parses, which is ASCII by the time it
+ * is looked at. <ctype.h> is not used: its z/OS macros index the runtime's
+ * table through a fixed low-storage address, and they follow the locale,
+ * which has no say in what ps prints. */
+/** @brief A blank, tab, or line or page break. */
+static bool is_space(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' ||
+           c == '\v';
+}
+
+/** @brief A decimal digit. */
+static bool is_digit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+/** @brief A hexadecimal digit, either case. */
+static bool is_xdigit(char c) {
+    return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
 /** @brief Set by a failed write, so main can exit nonzero on truncated
@@ -407,11 +466,14 @@ static bool ebcdic_tag(const struct stat *st) {
  * @brief Write buf in the character set fd expects.
  *
  * Files are the ASCII half of the zopen rule; EBCDIC-tagged files and pipes
- * are IBM-1047. Only a file's tag is changed (an untagged file becomes
- * ISO8859-1); a pipe keeps its tag, so the runtime's own output to the same
- * descriptor is not relabelled. A terminal is left alone and gets ASCII: its
- * conversion setting is shared with the shell, and the runtime converts our
- * writes for us.
+ * are IBM-1047. A regular file with no name (st_nlink 0) is treated as a
+ * pipe: it is z/OS sh's command substitution, which collects $(whoson) in an
+ * unlinked temporary file and reads it back as EBCDIC; tagging that file
+ * ASCII is what made $(whoson --version) unreadable. Only a file's tag is
+ * changed (an untagged file becomes ISO8859-1); a pipe keeps its tag, so the
+ * runtime's own output to the same descriptor is not relabelled. A terminal is
+ * left alone and gets ASCII: its conversion setting is shared with the shell,
+ * and the runtime converts our writes for us.
  * @param fd   descriptor
  * @param buf  ASCII bytes; converted in place when the destination wants
  *             EBCDIC
@@ -426,15 +488,27 @@ static void emit(int fd, char *buf, size_t len) {
         return;
     }
     if (fstat(fd, &st) == 0) {
-        if (S_ISREG(st.st_mode)) {
+        if (S_ISREG(st.st_mode) && st.st_nlink > 0) {
             ascii = !ebcdic_tag(&st);
-            if (ascii && (!st.st_tag.ft_txtflag || st.st_tag.ft_ccsid == 0))
-                (void)tag_fd(fd, 819);
+            /* An untagged file becomes ISO8859-1 -- if it can be tagged.
+             * Another user's file cannot, and untagged text is EBCDIC to
+             * every z/OS reader, so it gets EBCDIC. */
+            if (ascii && (!st.st_tag.ft_txtflag || st.st_tag.ft_ccsid == 0) &&
+                tag_fd(fd, 819) != 0)
+                ascii = false;
         } else if (S_ISSOCK(st.st_mode)) {
             ascii = true;
         } else if (st.st_tag.ft_txtflag && st.st_tag.ft_ccsid != 0 &&
                    !ebcdic_tag(&st)) {
-            ascii = true; /* a pipe that asked for ASCII */
+            /* A pipe that asked for ASCII, or an unlinked file that did. */
+            ascii = true;
+        } else if (st.st_tag.ft_txtflag && st.st_tag.ft_ccsid == 0) {
+            /* Marked text with no CCSID yet: what the shell leaves under
+             * _TAG_REDIR_OUT=txt, which zopen sets. At our first write the
+             * runtime would tag it 819, an ASCII program's CCSID, though the
+             * bytes are EBCDIC, and a reader that had not tagged the pipe
+             * itself yet would convert them again. Say what they are. */
+            (void)tag_fd(fd, 1047);
         }
     }
     if (ascii) {
@@ -527,19 +601,19 @@ static void read_name(uint32_t ptr, char *dst, size_t dstlen) {
 /**
  * @brief Read one ASCB into *out, with its CSCB and ASSB.
  *
- * Every read is guarded: the address space can end between the ASVT read and
- * the ASCB read, and the block can be reused while it is being read, so the
- * ASVT entry is re-checked at the end.
+ * Every read is guarded, the ASVT entry's included: the address space can
+ * end between the ASVT read and the ASCB read, and the block can be reused
+ * while it is being read, so the ASVT entry is re-checked at the end.
  * @param idx      index into ASVTENTY, so the ASID must be idx + 1
- * @param entry    the raw ASVT entry, high bit included
  * @param entries  address of ASVTENTY
  * @param out      receives the address space on success
- * @return 0 on success, -1 when the address space is gone or unreadable
+ * @return 0 on success, -1 when the entry is free or the address space is
+ *         gone or unreadable
  */
-static int scan_one(unsigned idx, uint32_t entry, uint32_t entries,
-                    space *out) {
+static int scan_one(unsigned idx, uint32_t entries, space *out) {
     space tmp = {0};
-    uint32_t ascb_addr = entry & 0x7FFFFFFFu;
+    uint32_t entry;
+    uint32_t ascb_addr;
     uint16_t asid;
     uint32_t cscb_addr;
     uint32_t tsb_addr;
@@ -553,6 +627,11 @@ static int scan_one(unsigned idx, uint32_t entry, uint32_t entries,
         fault_armed = 0;
         return -1;
     }
+    /* A set high bit marks a free or non-reusable ASID. */
+    entry = read_u32(entries + 4u * idx);
+    if ((entry & 0x80000000u) != 0 || (entry & 0x7FFFFFFFu) == 0)
+        goto fail;
+    ascb_addr = entry & 0x7FFFFFFFu;
     if (read_u32(ascb_addr) != ascb_acronym)
         goto fail;
     asid = read_u16(ascb_addr + (uint32_t)offsetof(ascb, ascbasid));
@@ -665,11 +744,7 @@ static void ascb_scan(uint32_t entries, unsigned maxu, space *snap,
 
     *found = 0;
     for (i = 0; i < maxu; i++) {
-        uint32_t entry = read_u32(entries + 4u * i);
-
-        if ((entry & 0x80000000u) != 0 || (entry & 0x7FFFFFFFu) == 0)
-            continue;
-        if (scan_one(i, entry, entries, &snap[i]) == 0)
+        if (scan_one(i, entries, &snap[i]) == 0)
             (*found)++;
     }
 }
@@ -686,17 +761,70 @@ static void ascb_scan(uint32_t entries, unsigned maxu, space *snap,
 static void tag_untagged(int fd) {
     struct stat st;
 
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink == 0)
         return;
     if (st.st_tag.ft_txtflag && st.st_tag.ft_ccsid != 0)
         return;
     (void)tag_fd(fd, 819);
 }
 
-/** @brief Start ps, which supplies the ASID the process table lacks. */
-static FILE *ps_open(void) {
-    /* NOLINTNEXTLINE(cert-env33-c): ps is the only source of pid-to-ASID. */
-    return popen("/bin/ps -A -o pid,xasid", "r");
+/* POSIX leaves declaring environ to the program. An ASCII-mode compile gets
+ * a macro for the ASCII table instead (<stdlib.h>, __NATIVE_ASCII_F), and the
+ * declaration then stays out of its way. */
+#ifndef environ
+extern char **environ;
+#endif
+
+/** @brief /bin/ps, asked for the pid and ASID of every process. */
+static const char *const ps_argv[] = {"/bin/ps", "-A", "-o", "pid,xasid",
+                                      nullptr};
+
+/**
+ * @brief Start ps with its standard output on a pipe, without a shell.
+ *
+ * popen() would run "/bin/sh -c", and z/OS sh reads the file named by $ENV
+ * even when it is not interactive, so anyone who can set ENV would run code
+ * inside whoson; PATH and IFS would be the shell's to interpret too. spawn()
+ * starts the program by its absolute path, with descriptor 0 closed, 1 the
+ * pipe, 2 shared, and every other descriptor closed (z/OS XL C/C++ Runtime
+ * Library Reference, spawn()).
+ * @param pid  receives the child's pid
+ * @return the read end of the pipe, or -1 with errno set
+ */
+static int ps_start(pid_t *pid) {
+    const char *const *argv = PS_ARGV;
+    struct inheritance inh;
+    int p[2];
+    int fd_map[3];
+    int saved;
+
+    if (pipe(p) != 0)
+        return -1;
+    memset(&inh, 0, sizeof(inh));
+    fd_map[0] = SPAWN_FDCLOSED;
+    fd_map[1] = p[1];
+    fd_map[2] = STDERR_FILENO;
+    *pid = spawn(argv[0], 3, fd_map, &inh, (const char **)argv,
+                 (const char **)environ);
+    saved = errno;
+    close(p[1]);
+    if (*pid < 0) {
+        close(p[0]);
+        errno = saved;
+        return -1;
+    }
+    return p[0];
+}
+
+/** @brief Wait for ps and say whether it succeeded. */
+static bool ps_finish(pid_t pid) {
+    int status;
+
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR)
+            return false;
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 /** @brief Read a whole descriptor into a growing buffer.
@@ -752,8 +880,8 @@ static int read_all(int fd, char **out, size_t *outlen) {
  * @brief Convert a buffer of untagged ps output to ASCII, in place.
  *
  * ps writes ASCII when its pipe is tagged ASCII and EBCDIC when it is not;
- * the content decides, not the environment. A line ends at LF, NL or the
- * EBCDIC 0x25/0x15 code points, which __e2a_l() turns into '\n'.
+ * the content decides, not the environment. A line ends at LF, or at
+ * EBCDIC NL (0x15), which __e2a_l() turns into LF; it maps 0x25 to 0x85.
  */
 static void text_to_ascii(char *buf, size_t len) {
     size_t i;
@@ -814,80 +942,104 @@ static int add_pid_asid(pid_asid **map, size_t *n, size_t *cap, pid_t pid,
  * that does not parse is an error, not a line to drop.
  */
 static bool is_header(const char *s) {
-    while (isspace((unsigned char)*s))
+    const char *end;
+
+    while (is_space(*s))
         s++;
-    return strncmp(s, "PID", 3) == 0 &&
-           (s[3] == '\0' || isspace((unsigned char)s[3])) &&
-           strstr(s, "ASID") != nullptr;
+    /* The first word is exactly PID; measured, so nothing is read past the
+     * end of a short line. */
+    for (end = s; *end != '\0' && !is_space(*end); end++)
+        ;
+    return end - s == 3 && memcmp(s, "PID", 3) == 0 &&
+           strstr(end, "ASID") != nullptr;
 }
 
 /**
- * @brief Read /bin/ps -A -o pid,xasid into a sorted pid-to-ASID map.
- * @param map    receives the malloc'd array
- * @param count  receives the number of pairs
- * @return 0 on success, -1 when ps cannot run or its output does not parse
+ * @brief Parse one ps line, "pid asid", with the pid in decimal and the ASID
+ * in hex, blanks around both and nothing else.
+ *
+ * strtol and strtoul, not sscanf: a number out of range is undefined
+ * behaviour for sscanf, and it would also accept trailing text.
+ * @return true when the line is a well-formed pair
  */
-static int ps_scan(pid_asid **map, size_t *count) {
-    FILE *fp;
-    char *buf = nullptr;
-    size_t len = 0;
+static bool parse_ps_line(const char *s, pid_t *pid, unsigned *asid) {
+    char *end;
+    long p;
+    unsigned long a;
+
+    while (*s == ' ' || *s == '\t')
+        s++;
+    if (!is_digit(*s))
+        return false;
+    errno = 0;
+    p = strtol(s, &end, 10);
+    if (errno != 0 || p < 1 || p > INT32_MAX || end == s ||
+        (*end != ' ' && *end != '\t'))
+        return false;
+    s = end;
+    while (*s == ' ' || *s == '\t')
+        s++;
+    if (!is_xdigit(*s))
+        return false;
+    errno = 0;
+    a = strtoul(s, &end, 16);
+    if (errno != 0 || a > 0xFFFFu || end == s)
+        return false;
+    while (*end == ' ' || *end == '\t')
+        end++;
+    if (*end != '\0')
+        return false;
+    *pid = (pid_t)p;
+    *asid = (unsigned)a;
+    return true;
+}
+
+/**
+ * @brief Parse the output of ps -A -o pid,xasid into a pid-to-ASID map.
+ *
+ * Lines end at LF or CR; the header is skipped, an empty line is ignored, and
+ * any other line that does not parse fails the whole map, because a table
+ * built from output we misread would be wrong without saying so.
+ * @param buf    the ASCII output, modified in place; buf[len] must exist
+ * @param len    bytes in buf
+ * @param map    receives the malloc'd array, nullptr on failure
+ * @param count  receives the number of pairs
+ * @return 0 on success, -1 with a message on stderr
+ */
+static int parse_ps(char *buf, size_t len, pid_asid **map, size_t *count) {
     size_t n = 0;
     size_t cap = 0;
     size_t i;
     size_t start = 0;
-    int status;
-    int mode;
 
     *map = nullptr;
     *count = 0;
-    fp = ps_open();
-    if (fp == nullptr) {
-        error_msg("whoson: cannot run /bin/ps: %s\n", strerror(errno));
-        return -1;
-    }
-    mode = read_setup(fileno(fp));
-    if (read_all(fileno(fp), &buf, &len) != 0) {
-        error_msg("whoson: cannot read ps output: %s\n", strerror(errno));
-        pclose(fp);
-        return -1;
-    }
-    status = pclose(fp);
-    if (status == -1 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        error_msg("whoson: ps failed\n");
-        free(buf);
-        return -1;
-    }
-    if (mode == 0)
-        text_to_ascii(buf, len);
-    /* The buffer is ASCII by now: mode 1 and 2 were read as ASCII, and mode 0
-     * was converted above, which also turns EBCDIC NL into '\n'. */
     for (i = 0; i <= len; i++) {
         char c = i < len ? buf[i] : '\n';
 
         if (c != '\n' && c != '\r')
             continue;
-        buf[i < len ? i : len] = '\0';
+        buf[i] = '\0';
         if (buf[start] != '\0') {
-            int pid;
+            pid_t pid;
             unsigned asid;
 
-            if (sscanf(&buf[start], "%d %x", &pid, &asid) == 2) {
-                if (add_pid_asid(map, &n, &cap, (pid_t)pid, asid) != 0) {
+            if (parse_ps_line(&buf[start], &pid, &asid)) {
+                if (add_pid_asid(map, &n, &cap, pid, asid) != 0) {
                     error_msg("whoson: out of memory\n");
-                    free(buf);
+                    free(*map);
+                    *map = nullptr;
                     return -1;
                 }
             } else if (!is_header(&buf[start])) {
-                error_msg("whoson: cannot parse ps line: %s\n", &buf[start]);
+                error_msg("whoson: cannot parse ps line: %.80s\n", &buf[start]);
                 free(*map);
                 *map = nullptr;
-                free(buf);
                 return -1;
             }
         }
         start = i + 1;
     }
-    free(buf);
     if (n == 0) {
         error_msg("whoson: ps returned no processes\n");
         free(*map);
@@ -896,6 +1048,49 @@ static int ps_scan(pid_asid **map, size_t *count) {
     }
     *count = n;
     return 0;
+}
+
+/**
+ * @brief Read /bin/ps -A -o pid,xasid into a pid-to-ASID map.
+ * @param map    receives the malloc'd array
+ * @param count  receives the number of pairs
+ * @return 0 on success, -1 when ps cannot run or its output does not parse
+ */
+static int ps_scan(pid_asid **map, size_t *count) {
+    int fd;
+    pid_t pid;
+    char *buf = nullptr;
+    size_t len = 0;
+    int mode;
+    int rc;
+
+    *map = nullptr;
+    *count = 0;
+    fd = ps_start(&pid);
+    if (fd < 0) {
+        error_msg("whoson: cannot run /bin/ps: %s\n", strerror(errno));
+        return -1;
+    }
+    mode = read_setup(fd);
+    if (read_all(fd, &buf, &len) != 0) {
+        error_msg("whoson: cannot read ps output: %s\n", strerror(errno));
+        close(fd);
+        (void)ps_finish(pid);
+        return -1;
+    }
+    close(fd);
+    if (!ps_finish(pid)) {
+        error_msg("whoson: ps failed\n");
+        free(buf);
+        return -1;
+    }
+    if (mode == 0)
+        text_to_ascii(buf, len);
+    /* The buffer is ASCII by now: mode 1 and 2 were read as ASCII, and mode 0
+     * was converted above, which also turns EBCDIC NL into '\n'. */
+    rc = parse_ps(buf, len, map, count);
+    free(buf);
+    return rc;
 }
 
 /** @brief qsort() order for pid_asid: by pid, then ASID. */
@@ -1013,13 +1208,16 @@ static int proc_scan(proc **procs, size_t *count) {
         int next;
 
         memset(&ps, 0, sizeof(ps));
+        /* The buffer is reused for every process: a process that returns
+         * no path must not inherit the previous one's name. */
+        path[0] = '\0';
         ps.ps_pathlen = (int)ps_path_buf;
         ps.ps_pathptr = path;
         ps.ps_cmdlen = (int)cmd_buf;
         ps.ps_cmdptr = cmd;
         ps.ps_conttylen = (int)tty_buf;
         ps.ps_conttyptr = tty;
-        next = w_getpsent(token, &ps, sizeof(ps));
+        next = PS_GETPSENT(token, &ps, sizeof(ps));
         if (next < 0) {
             error_msg("whoson: cannot read the process table: %s\n",
                       strerror(errno));
@@ -1033,7 +1231,12 @@ static int proc_scan(proc **procs, size_t *count) {
         if (next == 0)
             break;
         token = next;
-        path[ps_path_buf - 1] = '\0';
+        /* PGPSPATHLEN excludes the nul the service writes; trust neither
+         * alone (BPXYPGPS, z/OS UNIX Assembler Callable Services). */
+        if (ps.ps_pathlen >= 0 && (size_t)ps.ps_pathlen < ps_path_buf)
+            path[ps.ps_pathlen] = '\0';
+        else
+            path[ps_path_buf - 1] = '\0';
         if (append_proc(procs, &n, &cap, &ps, path) != 0) {
             error_msg("whoson: out of memory\n");
             free(*procs);
@@ -1084,6 +1287,8 @@ static bool logon_is_zosmf(const char *logon) {
         while (end > s && (end[-1] == ' ' || end[-1] == '\t'))
             end--;
         len = (size_t)(end - s);
+        /* cppcheck-suppress knownConditionTrueFalse ; the trim loop above
+         * stops at the first non-blank, so len is often non-zero. */
         if (len != 0 && len == strlen(logon) && strncmp(s, logon, len) == 0)
             return true;
         if (comma == nullptr)
@@ -1105,7 +1310,7 @@ static void user_name(uid_t uid, char *out, size_t outlen) {
     } cache[16];
     static size_t used;
     size_t i;
-    struct passwd *pw;
+    const struct passwd *pw;
 
     for (i = 0; i < used; i++) {
         if (cache[i].uid == uid) {
@@ -1114,7 +1319,7 @@ static void user_name(uid_t uid, char *out, size_t outlen) {
         }
     }
     pw = getpwuid(uid);
-    if (pw != nullptr)
+    if (pw != nullptr && pw->pw_name != nullptr)
         snprintf(cache[used].name, sizeof(cache[used].name), "%s", pw->pw_name);
     else
         snprintf(cache[used].name, sizeof(cache[used].name), "%u",
@@ -1326,10 +1531,13 @@ static void debug_dump(const space *snap, unsigned maxu) {
             s->chact, (s->chact & CSCB_CHACT_TERM) != 0 ? 1 : 0,
             s->unit ? 1 : 0, s->cs2, (s->cs2 & ASCB_CS2_SMGR) != 0 ? 1 : 0,
             (s->cs2 & ASCB_CS2_ISPF) != 0 ? 1 : 0, s->flg3, s->tsb);
-        if ((size_t)len + 1 < sizeof(line)) {
-            line[len++] = '\n';
-            line[len] = '\0';
-        }
+        /* snprintf returns the length it wanted, not what it wrote. */
+        if (len < 0)
+            continue;
+        if ((size_t)len > sizeof(line) - 2)
+            len = (int)sizeof(line) - 2;
+        line[len++] = '\n';
+        line[len] = '\0';
         emit(STDERR_FILENO, line, (size_t)len);
     }
 }
@@ -1366,6 +1574,9 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    /* An ignored SIGCHLD is inherited across exec, and with it waitpid()
+     * cannot collect ps; whoson needs the default. */
+    signal(SIGCHLD, SIG_DFL);
     guard();
     if (read_asvt(&maxu, &entries) != 0) {
         unguard();

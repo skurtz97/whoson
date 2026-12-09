@@ -9,9 +9,9 @@ and nowhere else:
 
 ```sh
 make            # -> ./whoson
-make check      # under the CEE heap checker and storage report
-make format     # clang-format -i whoson.c
-make tidy       # clang-tidy, which needs the z/OS headers
+make check      # the test suite, on z/OS (README.md, Testing)
+make analyze    # clang-tidy, cppcheck, the compiler's static analyzer
+make format     # clang-format -i on the C sources
 make install    # -> ~/.local/bin/whoson
 ```
 
@@ -22,7 +22,7 @@ Needs IBM Open XL C/C++ 2.2 (`ibm-clang`, pinned by absolute path in the
 
 ```sh
 zopen build             # stable: the release tarball
-zopen build -b DEV      # the git tree on main
+zopen build --build DEV # the git tree on main
 ```
 
 It builds with the compiler zopen detects, runs `make check`, and installs
@@ -42,12 +42,12 @@ remember.
 
 - Warnings are bugs. The tree builds with `-Wall -Wextra -Wpedantic -Wshadow
   -Wconversion -Wstrict-prototypes -Wmissing-prototypes`; a warning from any
-  of them, or from `clang-tidy` with `.clang-tidy`, gets fixed rather than
-  silenced. `.clang-tidy` needs the z/OS headers (`<sys/ps.h>`), so only a z/OS
-  build environment can run it, and IBM Open XL ships no clang-tidy: the only
-  one on the host is zopen's LLVM, which cannot compile z/OS `va_list`
-  (`__builtin_zos_va_start`). `make tidy` therefore reports those compiler
-  errors and nothing else; the Ubuntu CI job enforces clang-format.
+  of them, or from `make analyze` (clang-tidy with `.clang-tidy`, cppcheck,
+  and the compiler's static analyzer, warnings as errors), gets fixed rather
+  than silenced. All three run on z/OS: clang-tidy and cppcheck are zopen's,
+  and the Makefile maps z/OS's `va_list` builtins, which zopen's LLVM does
+  not know. A real false positive is suppressed at its line, with the reason.
+  The Ubuntu CI job enforces clang-format and shellcheck.
 - C23: `nullptr` rather than `NULL`, `static_assert`, and `constexpr` for the
   buffer and column widths. Compiler-only attributes go through a macro
   (`PRINTFLIKE`).
@@ -58,6 +58,23 @@ remember.
 - Comments say why, not what, and the file header says what the control-block
   walk and the process table give and what they do not. Functions, types and
   globals carry a Doxygen `@brief`; struct members carry `/**< */`.
+
+## Tests
+
+`make check` on z/OS is the gate, and its counts are published: CI shows them
+for every push and pull request, and every release states them. So:
+
+- A bug fix comes with a test that fails without the fix. Name the test in
+  the `CHANGELOG.md` entry.
+- A new test goes into `tests/unit.c` when it is about the C (it can lay out
+  any control block, process table or `ps` output, and make any read fault),
+  or into `tests/run.sh` when it needs the real system. Keep the output
+  format `tests/run.sh` documents; `ci/report.sh` and `buildenv` read it.
+- A test that cannot run somewhere (no tool, no test user) is a skip with the
+  reason, never a pass.
+- `sh ci/cbt.sh dev HOST` runs the suite on a z/OS host through the zopen
+  port, the way a release is tested; `WHOSON_CI_WORKTREE=1` includes
+  uncommitted changes.
 
 ## Changes
 
@@ -73,11 +90,18 @@ remember.
 
 1. Bump `VERSION` in the `Makefile`, `WHOSON_VERSION` in `buildenv`, and add
    the entry to `CHANGELOG.md`.
-2. Merge, then tag `main` with `v<version>` and push the tag.
-3. `.github/workflows/release.yml` refuses a tag that disagrees with
-   `VERSION`, takes the release notes from that `CHANGELOG.md` section, and
-   attaches the source archive with its sha256. `buildenv` fetches that same
-   archive for the zopen stable build.
+2. Test it on z/OS: `sh ci/cbt.sh dev HOST` must end with nothing failed.
+   Add its counts to the README's Test results table and the
+   `CHANGELOG.md` entry, and merge.
+3. On `main`, `sh ci/release.sh HOST`. It refuses a tree that differs from
+   `origin/main` or a `VERSION` that disagrees with `buildenv`, tests the
+   commit on z/OS through `buildenv` again and stops unless nothing failed,
+   then tags `v<version>`, pushes the tag and creates the GitHub release: the
+   notes open with the counts and the `CHANGELOG.md` section, and the source
+   archive (`git archive` of the tag) with its sha256, the test log and a
+   JUnit file are attached.
+4. `sh ci/cbt.sh stable HOST` then builds and tests the published archive
+   through `buildenv`, as the zopen port will.
 
 There is no binary in a release: whoson only builds on z/OS, so a release
 ships the sources and the build instructions.

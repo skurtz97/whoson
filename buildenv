@@ -5,11 +5,12 @@
 # VERSION and the release tag; the CI job checks the first two agree.
 # `zopen build --build DEV` uses the git tree instead.
 #
-# The bump workflow reads this line and opens a pull request when a new
-# release tag appears.  It watches the git tags; ZOPEN_STABLE_URL stays the
+# The bump workflow (.github/workflows/bump.yml, which runs once the port
+# belongs to zopencommunity) reads this line and opens a pull request when
+# a new release tag appears.  It watches the git tags; ZOPEN_STABLE_URL stays the
 # release tarball so a build ships exactly the released archive.
 # bump: whoson-version /WHOSON_VERSION="(.*)"/ https://github.com/skurtz97/whoson.git|semver:*
-WHOSON_VERSION="1.17"
+WHOSON_VERSION="1.18"
 
 export ZOPEN_PROJECT_NAME="whoson"
 export ZOPEN_NAME="whoson"
@@ -19,11 +20,14 @@ export ZOPEN_CATEGORIES="utilities monitoring"
 # package at run time (ZOPEN_DONT_ADD_ZOSLIB_DEP below says the same for
 # zoslib).
 export ZOPEN_RUNTIME_DEPS=""
+# clang-tidy and cppcheck are for the check step only: `make check` runs the
+# static analysis as tests (tests/run.sh, group "analysis"), and without them
+# on PATH those tests are skips. Nothing in the built package needs them.
 export ZOPEN_STABLE_URL="https://github.com/skurtz97/whoson/releases/download/v${WHOSON_VERSION}/whoson-${WHOSON_VERSION}.tar.gz"
-export ZOPEN_STABLE_DEPS="make"
+export ZOPEN_STABLE_DEPS="make clang-tidy cppcheck"
 export ZOPEN_DEV_URL="https://github.com/skurtz97/whoson.git"
 export ZOPEN_DEV_TAG="main"
-export ZOPEN_DEV_DEPS="make"
+export ZOPEN_DEV_DEPS="make clang-tidy cppcheck"
 export ZOPEN_COMP="CLANG"
 # whoson calls libc and POSIX only; zoslib would add a runtime dependency the
 # package does not declare.
@@ -43,20 +47,40 @@ export ZOPEN_CHECK_MINIMAL="1"
 export ZOPEN_INSTALL_OPTS='install CC="${CC:?zopen did not set CC}" PREFIX=$ZOPEN_INSTALL_DIR'
 export ZOPEN_INSTALL_MINIMAL="1"
 
-# `make check` runs the binary once: its only job is to prove the program
-# starts and reads the control blocks on the build system.
+# `make check` runs tests/run.sh, which prints one line per test and ends with
+# "whoson tests: P passed, S skipped, F failed" -- the same line ci/report.sh
+# reads for GitHub and the release notes, so zopen and CI publish the same
+# counts. zopen judges the build by what this function reports, not by make's
+# exit status (zopen-build runs the check step without testing it), so no
+# summary line counts as a failure: the suite did not finish.
 zopen_check_results()
 {
   chk="$1/$2_check.log"
-  if grep -q '^USER ' "$chk"; then
-    failures=0
-  else
-    failures=1
-  fi
-  echo "actualFailures:${failures}"
-  echo "totalTests:1"
-  echo "expectedFailures:0"
-  echo "expectedTotalTests:1"
+
+  awk '
+    /^whoson tests: [0-9]+ passed, [0-9]+ skipped, [0-9]+ failed/ {
+      passed = $3
+      skipped = $5
+      failed = $7
+      seen = 1
+    }
+    END {
+      if (!seen) {
+        passed = 0
+        skipped = 0
+        failed = 1
+      }
+      total = passed + skipped + failed
+      print "actualFailures:" failed
+      print "totalTests:" total
+      print "expectedFailures:0"
+      # A suite that stops running must not read as green: it is 106 tests
+      # on z/OS (2026-12-09; under zopen-build 104 pass and the two analysis
+      # tools zopen does not install are skips), so a total far below that
+      # means part of it never ran.
+      print "expectedTotalTests:90"
+    }
+  ' "$chk"
 }
 
 zopen_get_version()
