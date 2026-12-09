@@ -53,6 +53,7 @@ notes=$(awk -v v="$version" '
 
 # 3. Tested on z/OS, through the port, with nothing failed or skipped.
 sh ci/cbt.sh dev "$dest" || die "the z/OS suite did not pass"
+# shellcheck source=/dev/null # written by ci/report.sh
 . build/ci/counts
 # shellcheck disable=SC2154 # set by build/ci/counts
 { [ "$failed" -eq 0 ] && [ "$skipped" -eq 0 ] && [ "$total" -gt 0 ]; } ||
