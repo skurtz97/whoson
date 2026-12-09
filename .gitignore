@@ -3,3 +3,14 @@
 CEEDUMP.*
 /whoson.json
 /whoson.listing
+# zopen build output (see buildenv)
+/log/
+/log.DEV/
+/log.STABLE/
+/install/
+/.zoslib_hooks/
+# zopen build: the extracted release tarball (STABLE) and the git clone (DEV)
+/whoson-[0-9]*/
+/whoson-[0-9]*.tar.gz
+/build/
+CEEDUMP.*

@@ -1,0 +1,32 @@
+# zopencommunity's CodeQL scan (from zopen-generate), through its shared
+# workflow; it runs only once this repository belongs to zopencommunity.
+name: "CodeQL"
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+
+jobs:
+  codeql:
+    if: github.repository_owner == 'zopencommunity'
+    uses: zopencommunity/meta/.github/workflows/codeql.yml@main
+    secrets: inherit
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    with:
+      languages: "c-cpp"
+      build-mode: "none"
+      repo: ${{ github.repository }}
+      branch: ${{ github.head_ref || github.ref_name }}

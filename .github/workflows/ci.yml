@@ -25,7 +25,19 @@ jobs:
         with:
           persist-credentials: false
       - run: pip install "clang-format==$CLANG_FORMAT_VERSION"
-      - run: clang-format --dry-run --Werror whoson.c
+      - run: clang-format --dry-run --Werror whoson.c tests/unit.c tests/leakprobe.c
+
+  scripts:
+    name: scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # The test runner and the CI scripts run under z/OS sh: POSIX only.
+      - run: shellcheck -s sh tests/*.sh ci/*.sh
+      # ci/report.sh produces the counts every release publishes.
+      - run: sh ci/report-test.sh
 
   makefile:
     name: makefile
@@ -38,7 +50,7 @@ jobs:
       # proves that the Makefile parses under GNU make and that each recipe is
       # well formed.  -n runs nothing.
       - run: make -n all
-      - run: make -n install check list
+      - run: make -n install check analyze list clean
 
   port:
     name: zopen port
@@ -61,7 +73,7 @@ jobs:
 
   mirror:
     name: Mirror to git.abendless.com
-    needs: [format, makefile, port]
+    needs: [format, scripts, makefile, port]
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) &&

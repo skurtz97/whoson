@@ -1,0 +1,4 @@
+# Default reviewers.  zopen-generate puts the zopencommunity maintainers
+# here (@IgorTodorovskiIBM @MikeFultonDev @DevonianTeuchter @HarithaIBM
+# @v1gnesh); they replace this line when the port moves to zopencommunity.
+* @skurtz97

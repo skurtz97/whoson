@@ -1,0 +1,27 @@
+# zopencommunity's automatic version updates (from zopen-generate): it
+# reads the `# bump:` line in buildenv and opens a pull request when a new
+# whoson tag appears.  It needs zopencommunity's BUMP_TOKEN, so it runs
+# only there; in this repository WHOSON_VERSION is bumped by hand with
+# Makefile's VERSION, which ci.yml checks.
+name: 'Automatic version updates'
+
+permissions:
+  contents: write
+  statuses: write
+  actions: read
+
+on:
+  schedule:
+    # minute hour dom month dow (UTC)
+    - cron: '00 15 * * *'
+  # enable manual trigger of version updates
+  workflow_dispatch:
+jobs:
+  bump:
+    if: github.repository_owner == 'zopencommunity'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - uses: zopencommunity/meta/actions@main
+        env:
+          GITHUB_TOKEN: ${{ secrets.BUMP_TOKEN }}
