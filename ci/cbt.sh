@@ -93,7 +93,7 @@ fi
 set +e
 ssh "$dest" ". /usr/local/zopen/etc/zopen-config >/dev/null 2>&1
     cd \"\$HOME/$remote\" &&
-    tar xof src.tar && tar tf src.tar | xargs chtag -tc ISO8859-1 &&
+    tar xof src.tar && tar tf src.tar | grep -v '/\$' | xargs chtag -tc ISO8859-1 &&
     rm src.tar &&
     ZOPEN_DEV_TYPE=LOCAL ZOPEN_INSTALL_DIR=\"\$HOME/$remote-install\" \\
         zopen build --build $zline --no-set-active >zopen.log 2>&1
