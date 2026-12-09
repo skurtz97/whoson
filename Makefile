@@ -9,6 +9,9 @@
 # (CVT -> ASVT -> ASCB), which needs no authorization, so there is no ZOAU
 # import member and no LIBPATH to set at run time.
 #
+# -mzos-target=zosv3r1: whoson is built for, and tested on, z/OS 3.1. The
+# binary may use what 3.1 provides, so it needs 3.1 or later to run.
+#
 # -m64 is here for one reason: the ASCII character mode below is only
 # accepted by the 64-bit target. The default 31-bit target is standard
 # linkage (s390-ibm-zos-stdlink) and rejects it with "option
@@ -41,7 +44,7 @@ CC        = $(CCDIR)/ibm-clang
 CPPFLAGS  = -D_XOPEN_SOURCE=600 -D_POSIX_C_SOURCE=200809L -D_ALL_SOURCE \
 	    -D_EXT -D_OPEN_SYS -D_OPEN_SYS_FILE_EXT=1 \
 	    -DWHOSON_VERSION=\"$(VERSION)\"
-CFLAGS    = -std=c23 -O3 -m64 -mzos-target=zosv2r5 -fzos-le-char-mode=ascii \
+CFLAGS    = -std=c23 -O3 -m64 -mzos-target=zosv3r1 -fzos-le-char-mode=ascii \
 	    -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
 	    -Wstrict-prototypes -Wmissing-prototypes
 # clang-tidy and cppcheck are zopen's; the analyzer is the compiler's own.

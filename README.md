@@ -70,7 +70,8 @@ neither byte, only in the logon procedure.
 
 ## Requirements
 
-- z/OS 2.5 or later (the oldest target Open XL 2.2 accepts).
+- z/OS 3.1 or later: the build targets 3.1 (`-mzos-target=zosv3r1`), the
+  release it is tested on.
 - IBM Open XL C/C++ (`ibm-clang`) to build it.
 
 There is nothing else: no ZOAU, no console access, no `LIBPATH`, and no APF
@@ -200,7 +201,7 @@ published; the release page has the full log.
 
 | release | z/OS | how | tests run | passed | skipped | failed |
 |---|---|---|---:|---:|---:|---:|
-| 1.18 | 2.5 (CBT) | `zopen build`, `buildenv` | 106 | 106 | 0 | 0 |
+| 1.18 | 3.1 (CBT) | `zopen build`, `buildenv` | 106 | 106 | 0 | 0 |
 
 ## How the data is produced
 
