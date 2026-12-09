@@ -16,7 +16,8 @@ make install    # -> ~/.local/bin/whoson
 ```
 
 Needs IBM Open XL C/C++ 2.2 (`ibm-clang`, pinned by absolute path in the
-`Makefile`) and z/OS 2.5 or later, the oldest target that compiler accepts.
+`Makefile`) and z/OS 3.1 or later: the build targets 3.1
+(`-mzos-target=zosv3r1`), the release the suite runs on.
 
 `buildenv` is the zopen port. From a checkout or a release tree:
 

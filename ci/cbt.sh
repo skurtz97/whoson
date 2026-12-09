@@ -83,6 +83,9 @@ if [ "$here" != "$there" ]; then
     exit 1
 fi
 
+# git archive records every file as owned by root; `tar xo` gives them to
+# the user extracting, who can then tag them (a privileged user would
+# otherwise restore root's ownership, and chtag would be refused).
 # Sources are ISO8859-1; a file untagged on z/OS is read as EBCDIC. A
 # non-interactive ssh session has no zopen environment until zopen-config is
 # sourced. Logs are written to files and printed afterwards: that way they
@@ -90,7 +93,7 @@ fi
 set +e
 ssh "$dest" ". /usr/local/zopen/etc/zopen-config >/dev/null 2>&1
     cd \"\$HOME/$remote\" &&
-    tar xf src.tar && tar tf src.tar | xargs chtag -tc ISO8859-1 &&
+    tar xof src.tar && tar tf src.tar | grep -v '/\$' | xargs chtag -tc ISO8859-1 &&
     rm src.tar &&
     ZOPEN_DEV_TYPE=LOCAL ZOPEN_INSTALL_DIR=\"\$HOME/$remote-install\" \\
         zopen build --build $zline --no-set-active >zopen.log 2>&1

@@ -2,6 +2,9 @@
 
 ## 1.18
 
+whoson is now built for z/OS 3.1 (`-mzos-target=zosv3r1`), the release it is
+tested on, and needs 3.1 or later; 1.17 targeted 2.5.
+
 Fixes, each found by the new test suite and each with a test that fails on
 1.17 (named in brackets):
 
@@ -72,7 +75,7 @@ Testing:
   check log back; `ci/report.sh` counts it. `buildenv` reads the same summary
   line, and now pulls in clang-tidy and cppcheck for the check step so the
   analysis tests run rather than skip. Each release publishes its counts:
-  1.18 ran 106 tests, 106 passed, 0 skipped, 0 failed (z/OS 2.5, through
+  1.18 ran 106 tests, 106 passed, 0 skipped, 0 failed (z/OS 3.1, through
   `zopen build`). The README keeps the table.
 - Releases are cut by hand (`ci/release.sh`) after the suite has passed on
   z/OS; `.github/workflows/release.yml` is gone. GitHub's hosted CI keeps the
