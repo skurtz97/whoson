@@ -14,3 +14,6 @@ CEEDUMP.*
 /whoson-[0-9]*.tar.gz
 /build/
 CEEDUMP.*
+# Agent customizations for this checkout: local-only, not part of the tree
+AGENTS.md
+.agents/
